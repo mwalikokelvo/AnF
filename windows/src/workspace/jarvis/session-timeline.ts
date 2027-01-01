@@ -237,7 +237,7 @@ export interface Blueprint {
 export const SESSION_BLUEPRINT: Blueprint = {
   panels: [
     { title: 'State', kind: 'state', entities: ['/mic', '/wake', '/asr', '/tts', '/camera'] },
-    { title: 'Heard / said', kind: 'text', entities: ['/asr', '/tts', '/wake'] },
+    { title: 'Text entries (may be partial)', kind: 'text', entities: ['/asr', '/tts', '/wake'] },
     { title: 'Numbers', kind: 'scalar', entities: ['/asr', '/tts'] },
   ],
 };
@@ -319,14 +319,15 @@ export function createSessionReplayPanel(
   header.className = 'jarvis-panel-header';
   const title = document.createElement('h3');
   title.className = 'jarvis-panel-title';
-  title.textContent = 'Session replay (ears / vision)';
+  title.textContent = 'Session timeline (retained entries)';
   header.append(title);
 
   const note = document.createElement('p');
   note.className = 'jarvis-action-empty';
-  note.textContent = 'This session only, in memory, never sent anywhere. Scrub, step or play to see '
-    + 'what each sense last reported at that moment. Camera has no feed in this desk session, '
-    + 'so /camera is a static fact, not vision replay. Clear erases the recording.';
+  note.textContent = 'This session only, in memory, never sent anywhere. This is a bounded display '
+    + 'of retained entries; text may be partial, incomplete or unspoken. Missing entries are not proof '
+    + 'nothing happened. Camera has no feed in this desk session; /camera is a static fact, not '
+    + 'vision replay. Clear removes retained session events; static facts remain.';
 
   const controls = document.createElement('div');
   const timelineSel = document.createElement('select');
@@ -400,7 +401,7 @@ export function createSessionReplayPanel(
     const at = b ? cursorAt() : 0n;
     readout.textContent = b
       ? `${pinned ? 'Live' : 'Scrubbing'} · ${format(at)} of ${format(b.max)} · ${timeline.size} entries`
-      : 'No session events yet. Turn the microphone on and speak, or type a request.';
+      : 'No retained events on this timeline.';
     const views = applyBlueprint(timeline.snapshotAt(name, at));
     panels.replaceChildren(...views.map((view) => {
       const box = document.createElement('div');
@@ -417,7 +418,7 @@ export function createSessionReplayPanel(
         rowName.textContent = row.entity;
         const val = document.createElement('span');
         val.className = 'jarvis-action-req';
-        val.textContent = row.value === null ? '—' : `${String(row.value)}${row.isStatic ? ' (static)' : ''}`;
+        val.textContent = row.value === null ? 'No retained entry' : `${String(row.value)}${row.isStatic ? ' (static)' : ''}`;
         li.append(rowName, val);
         list.appendChild(li);
       }

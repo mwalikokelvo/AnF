@@ -8,11 +8,14 @@
  * and it only drafts the next hypothesis for the user to edit.
  */
 
+import { looksLikeCredential } from './security/secret-scanner';
+
 export const RESEARCH_LOOP_LIMITS =
   'Off by default. AnF does not run experiments, code, or cloud calls here — ' +
   'you run anything yourself, outside AnF, and record the score and cost by hand. ' +
-  'The loop stops at your iteration cap or budget cap, whichever comes first. ' +
-  '"Evolve next" only drafts a suggestion from your recorded scores; nothing starts on its own.';
+  'Caps limit records in AnF, not actual outside-AnF spending, which AnF cannot know or control. ' +
+  'Avoid credentials in notes; recognized credential shapes are refused, but detection is not guaranteed. ' +
+  '"Evolve next" only drafts an option from your recorded scores, not evidence of cause; nothing starts on its own.';
 
 export interface Iteration {
   n: number;
@@ -50,8 +53,10 @@ export function enableLoop(
   if (!intIn(budgetUnits, 1, 100000)) {
     return { ok: false, state, reason: 'Budget cap must be a whole number of units, at least 1.' };
   }
-  // Re-enabling keeps the trace; caps can only be set before the first
-  // iteration or raised by an explicit new enable, never silently.
+  // An explicit new enable may change future limits, never committed history.
+  if (maxIterations <= state.iterations.length || budgetUnits <= state.spentUnits) {
+    return { ok: false, state, reason: 'Caps must exceed the iterations and reported cost already recorded. Previous caps and trace unchanged.' };
+  }
   return {
     ok: true,
     state: { ...state, enabled: true, maxIterations, budgetUnits, stopped: null },
@@ -77,7 +82,7 @@ export function bestIteration(state: LoopState): Iteration | null {
  * Record one manually-run iteration. Refuses when off, when the
  * iteration cap is already reached, or when the cost would pass the
  * budget cap — in the last two cases the loop stops and says why,
- * instead of quietly overspending.
+ * without claiming to control outside spending.
  */
 export function recordIteration(
   state: LoopState,
@@ -90,6 +95,9 @@ export function recordIteration(
   const experiment = input.experiment.trim();
   if (!hypothesis) return { ok: false, state, reason: 'Write the hypothesis first.' };
   if (!experiment) return { ok: false, state, reason: 'Write the experiment plan first (you run it yourself, outside AnF).' };
+  if (looksLikeCredential(hypothesis) || looksLikeCredential(experiment)) {
+    return { ok: false, state, reason: 'Possible credential in hypothesis or plan. Remove it before recording; detection is not guaranteed.' };
+  }
   if (!Number.isFinite(input.score) || input.score < 0 || input.score > 100) {
     return { ok: false, state, reason: 'Score must be between 0 and 100, as you measured it.' };
   }
@@ -104,7 +112,7 @@ export function recordIteration(
     const stopped = { ...state, enabled: false, stopped: 'budget-cap' as StopReason };
     return {
       ok: false, state: stopped,
-      reason: `That cost (${input.costUnits}) would pass the budget cap (${remainingUnits(state)} of ${state.budgetUnits} left). Loop stopped; nothing recorded, nothing overspent.`,
+      reason: `That cost (${input.costUnits}) would pass the budget cap (${remainingUnits(state)} of ${state.budgetUnits} left). Loop stopped; this reported cost was not recorded. Actual outside-AnF spending is unknown to AnF.`,
     };
   }
   const it: Iteration = {
@@ -124,7 +132,7 @@ export function recordIteration(
   }
   return {
     ok: true, state: next,
-    reason: `Recorded iteration ${it.n} (score ${it.score}, cost ${it.costUnits}).` +
+    reason: `Recorded iteration ${it.n} (reported score ${it.score}, reported cost ${it.costUnits}).` +
       (next.stopped ? ` Loop stopped: ${next.stopped}.` : ` ${remainingUnits(next)} budget units and ${next.maxIterations - next.iterations.length} iterations left.`),
   };
 }
@@ -140,7 +148,7 @@ export interface EvolveSuggestion {
 /**
  * Deterministic evolve-next from recorded scores only:
  * improving → keep the direction and vary one thing; flat → refine the
- * measurement or the variable; falling twice → pivot back to the best.
+ * measurement or the variable; falling → consider retesting the highest observed score.
  * At either cap the suggestion is "done", not another iteration.
  */
 export function evolveNext(state: LoopState): EvolveSuggestion {
@@ -152,7 +160,7 @@ export function evolveNext(state: LoopState): EvolveSuggestion {
     const best = bestIteration(state);
     return {
       kind: 'done', draft: '',
-      why: `Loop stopped (${state.stopped ?? 'cap reached'}). Best was iteration ${best?.n} at score ${best?.score}. Re-enable with new caps only if you decide to.`,
+      why: `Loop stopped (${state.stopped ?? 'cap reached'}). Highest reported score was iteration ${best?.n} at score ${best?.score}. Re-enable with new caps only if you decide to.`,
     };
   }
   const last = its[its.length - 1];
@@ -161,29 +169,29 @@ export function evolveNext(state: LoopState): EvolveSuggestion {
     return {
       kind: 'refine',
       draft: `${last.hypothesis} (vary one thing and re-measure)`,
-      why: 'One result is not a trend — repeat with a single change so the score can move for a known reason.',
+      why: 'One result is not a trend. Consider a comparable repeat or change one factor; a score alone does not establish cause.',
     };
   }
   const delta = last.score - prev.score;
   if (delta > 0) {
     return {
       kind: 'keep',
-      draft: `${last.hypothesis} (keep this direction, push the same variable one step further)`,
-      why: `Score rose ${prev.score} → ${last.score}. Keep the direction; change one thing at a time.`,
+      draft: `${last.hypothesis} (consider keeping this direction and testing one change)`,
+      why: `Reported score rose ${prev.score} → ${last.score}. Consider keeping the direction and comparing a single change; cause is not established.`,
     };
   }
   if (delta === 0) {
     return {
       kind: 'refine',
-      draft: `${last.hypothesis} (score flat — change the variable or sharpen how the score is measured)`,
-      why: `Score flat at ${last.score}. Either the variable does not matter or the measurement cannot see it.`,
+      draft: `${last.hypothesis} (score flat — consider a comparable repeat or a different variable)`,
+      why: `Reported score flat at ${last.score}. Consider repeat measurements or a different variable; the scores do not establish why.`,
     };
   }
   const best = bestIteration(state);
   return {
     kind: 'pivot',
-    draft: `${best?.hypothesis ?? last.hypothesis} (return to the best so far, then branch differently)`,
-    why: `Score fell ${prev.score} → ${last.score}. Pivot back to iteration ${best?.n} (score ${best?.score}) instead of pushing a losing line.`,
+    draft: `${best?.hypothesis ?? last.hypothesis} (consider retesting the highest reported score before branching differently)`,
+    why: `Reported score fell ${prev.score} → ${last.score}. Consider retesting iteration ${best?.n} (score ${best?.score}); the scores do not establish cause.`,
   };
 }
 
@@ -196,7 +204,7 @@ export function traceReceipt(state: LoopState, date: string): string {
     '',
     `- State: ${state.enabled ? 'on' : `off/stopped (${state.stopped ?? 'off'})`}`,
     `- Caps: ${state.maxIterations} iterations · ${state.budgetUnits} budget units`,
-    `- Spent: ${state.spentUnits} units · remaining ${remainingUnits(state)}`,
+    `- Reported cost recorded: ${state.spentUnits} units · remaining record allowance ${remainingUnits(state)}`,
     `- Iterations recorded: ${state.iterations.length}`,
   ];
   const best = bestIteration(state);
@@ -205,7 +213,7 @@ export function traceReceipt(state: LoopState, date: string): string {
   if (state.iterations.length === 0) {
     lines.push('No iterations recorded.');
   } else {
-    lines.push('| # | Hypothesis | Experiment (run by hand, outside AnF) | Score | Cost |');
+    lines.push('| # | Hypothesis | Experiment (run by hand, outside AnF) | Reported score | Reported cost |');
     lines.push('|---|---|---|---|---|');
     for (const it of state.iterations) {
       const cell = (s: string) => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s+/g, ' ');
@@ -215,6 +223,6 @@ export function traceReceipt(state: LoopState, date: string): string {
   const next = evolveNext(state);
   lines.push('', `Evolve next (${next.kind}): ${next.why}`);
   if (next.draft) lines.push(`Draft next hypothesis (edit before use, never auto-run): ${next.draft}`);
-  lines.push('', 'No experiment was executed by AnF and no cloud service was called; scores and costs are as recorded by hand.');
+  lines.push('', 'No experiment was executed by AnF and no cloud service was called; scores and costs are as recorded by hand. Actual outside-AnF spending is unknown to AnF.');
   return lines.join('\n');
 }

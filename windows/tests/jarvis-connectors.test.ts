@@ -8,7 +8,7 @@ describe('SystemTelemetry Connector', () => {
   it('in Node there is no native measurement, so nothing is invented', async () => {
     // This test used to assert ranges, which the random network, spin-loop
     // processor and heap-as-memory all passed. Real readings are covered in
-    // kevo-truth-status.test.ts with an injected native source.
+    // anf-truth-status.test.ts with an injected native source.
     const t = await fetchSystemTelemetry();
     assert.equal(t.cpuLoadPct, undefined);
     assert.equal(t.memoryUsedMb, undefined);

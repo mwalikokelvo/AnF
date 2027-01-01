@@ -1,5 +1,5 @@
 /**
- * MiniMind Fast Intent Router for Kevo
+ * MiniMind Fast Intent Router for AnF
  * 
  * Provides ultra-lightweight, zero-latency intent classification
  * and entity extraction (< 1ms on CPU) for voice commands before
@@ -7,7 +7,7 @@
  * Inspired by jingyaogong/minimind.
  */
 
-export type KevoIntentType =
+export type AnFIntentType =
   | 'TELL_TIME'
   | 'TELL_DATE'
   | 'MUSIC_PLAY'
@@ -25,14 +25,14 @@ export type KevoIntentType =
   | 'DEEP_CHAT';
 
 export interface IntentResult {
-  intent: KevoIntentType;
+  intent: AnFIntentType;
   confidence: number;
   slots: Record<string, string>;
   isInstantCommand: boolean;
 }
 
-/** Rapidly classify user utterance into Kevo intent and extract parameters. */
-export function classifyKevoIntent(utterance: string): IntentResult {
+/** Rapidly classify user utterance into AnF intent and extract parameters. */
+export function classifyAnFIntent(utterance: string): IntentResult {
   if (!utterance || typeof utterance !== 'string') {
     return { intent: 'DEEP_CHAT', confidence: 0, slots: {}, isInstantCommand: false };
   }

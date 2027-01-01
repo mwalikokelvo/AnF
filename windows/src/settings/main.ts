@@ -462,9 +462,9 @@ function generalSection(): HTMLElement {
     h("option", { value: "pc", text: "On this PC (recommended)" }),
     h("option", { value: "browser", text: "Browser (old)" }),
   );
-  hearing.value = settings.kevoHearing ?? "pc";
+  hearing.value = settings.anfHearing ?? "pc";
   hearing.addEventListener("change", () => {
-    settings.kevoHearing = hearing.value as Settings["kevoHearing"];
+    settings.anfHearing = hearing.value as Settings["anfHearing"];
     void save();
   });
 
@@ -512,19 +512,19 @@ function generalSection(): HTMLElement {
       toggle(settings.autostart, (v) => { settings.autostart = v; void save(); }),
     ),
     h("div", { class: "row" },
-      h("label", { text: "Run Kevo test builds and Kevo's self-test automatically" }),
-      toggle(settings.kevoAutoTest, (v) => { settings.kevoAutoTest = v; void save(); }),
+      h("label", { text: "Run AnF test builds and AnF's self-test automatically" }),
+      toggle(settings.anfAutoTest, (v) => { settings.anfAutoTest = v; void save(); }),
     ),
     h("div", { class: "row" },
-      h("label", { text: "Kevo voice pack" }),
+      h("label", { text: "AnF voice pack" }),
       (() => {
-        const sel = h("select", { "aria-label": "Kevo voice pack" }) as HTMLSelectElement;
+        const sel = h("select", { "aria-label": "AnF voice pack" }) as HTMLSelectElement;
         for (const v of JARVIS_VOICE_PACK) {
           sel.append(h("option", { value: v.id, text: v.name }));
         }
-        sel.value = settings.kevoVoiceId ?? getSelectedVoiceId();
+        sel.value = settings.anfVoiceId ?? getSelectedVoiceId();
         sel.addEventListener("change", () => {
-          settings.kevoVoiceId = sel.value;
+          settings.anfVoiceId = sel.value;
           setSelectedVoiceId(sel.value);
           void save();
         });
@@ -534,13 +534,13 @@ function generalSection(): HTMLElement {
     h("div", { class: "row" },
       h("label", { text: "Natural online voices (neural)" }),
       (() => {
-        const isOnline = settings.kevoOnlineVoices ?? onlineVoicesAllowed();
+        const isOnline = settings.anfOnlineVoices ?? onlineVoicesAllowed();
         const hint = h("span", {
           class: "hint",
           text: isOnline ? "Active: Neural online voice" : "Active: Native local system voice (offline)",
         });
         const sw = toggle(isOnline, (v) => {
-          settings.kevoOnlineVoices = v;
+          settings.anfOnlineVoices = v;
           setOnlineVoicesAllowed(v);
           hint.textContent = v ? "Active: Neural online voice" : "Active: Native local system voice (offline)";
           void save();
@@ -553,13 +553,13 @@ function generalSection(): HTMLElement {
     h("div", { class: "row" },
       h("label", { text: "Executive briefing: real workspace data only" }),
       (() => {
-        const isReal = settings.kevoRealWorkspaceDataOnly ?? isRealWorkspaceDataOnly();
+        const isReal = settings.anfRealWorkspaceDataOnly ?? isRealWorkspaceDataOnly();
         const hint = h("span", {
           class: "hint",
           text: isReal ? "Enforced: Zero fabricated business metrics" : "Permissive: All sources",
         });
         const sw = toggle(isReal, (v) => {
-          settings.kevoRealWorkspaceDataOnly = v;
+          settings.anfRealWorkspaceDataOnly = v;
           setRealWorkspaceDataOnly(v);
           hint.textContent = v ? "Enforced: Zero fabricated business metrics" : "Permissive: All sources";
           void save();
@@ -597,7 +597,7 @@ function tiersSection(hasKey: boolean): HTMLElement {
   const refresh = () => {
     status.textContent = cfg.cloudEnabled
       ? `Cloud tier on (${cfg.endpoint}). Private requests: Tier A only. Local answers whenever cloud is unavailable.`
-      : "Local-only mode. Kevo answers on this computer, offline, no key needed.";
+      : "Local-only mode. AnF answers on this computer, offline, no key needed.";
   };
   const enable = toggle(cfg.cloudEnabled, (v) => { cfg.cloudEnabled = v; persist(); refresh(); });
   const endpoint = h("input", { value: cfg.endpoint, "aria-label": "FreeLLMAPI endpoint", style: "flex:1 1 auto;min-width:0" }) as HTMLInputElement;
@@ -606,7 +606,7 @@ function tiersSection(hasKey: boolean): HTMLElement {
     cfg.endpoint = endpoint.value.trim(); cfg.acknowledged = { A: false, B: false }; persist(); refresh(); status.textContent = "Endpoint changed — privacy acknowledgement reset. Re-tick to use cloud.";
   });
   body.append(
-    h("p", { class: "hint", text: "Tier 1 local Kevo is the default and always works offline. Tier 2 is an optional bring-your-own-key local FreeLLMAPI endpoint. Tier 3, your real Claude profile, is untouched. Pin each provider in FreeLLMAPI: its Default/auto chain can fail over across providers, so never put Tier A and Tier B in one chain. AnF checks the server's X-Routed-Via header and discards any answer routed to a different provider than requested (private answers also need that proof). Note: cloud routing is wired and testable here; using it for chat answers is the next slice." }),
+    h("p", { class: "hint", text: "Tier 1 local AnF is the default and always works offline. Tier 2 is an optional bring-your-own-key local FreeLLMAPI endpoint. Tier 3, your real Claude profile, is untouched. Pin each provider in FreeLLMAPI: its Default/auto chain can fail over across providers, so never put Tier A and Tier B in one chain. AnF checks the server's X-Routed-Via header and discards any answer routed to a different provider than requested (private answers also need that proof). Note: cloud routing is wired and testable here; using it for chat answers is the next slice." }),
     h("div", { class: "row" }, h("label", { text: "Cloud tier" }), enable),
     h("div", { class: "row" }, h("label", { text: "Endpoint" }), endpoint),
     status,
@@ -800,8 +800,11 @@ function modelHubSection(): HTMLElement {
     if (gb === 8) opt.selected = true;
     ram.append(opt);
   }
+  let renderGeneration = 0;
   const render = () => {
+    const generation = ++renderGeneration;
     const hw = { ramGb: Number(ram.value), integratedGpu: true };
+    receipt.textContent = "Check a download plan for the selected RAM (estimate only).";
     clear(list);
     for (const model of sortHub(MODEL_CATALOG, hw, { ssdOffloadEngram: true })) {
       const offload = { ssdOffloadEngram: model.quants.some((q) => q.engramGb) };
@@ -812,7 +815,8 @@ function modelHubSection(): HTMLElement {
         : `Blocked on this machine — ${assessFit(model, smallest.id, hw, offload).reason}`;
       const check = h("button", { text: "Check download plan" });
       check.addEventListener("click", () => {
-        const plan = planDownload(model, (best ? model.quants.find((q) => best.reason.includes(q.label)) ?? smallest : smallest).id,
+        if (generation !== renderGeneration || Number(ram.value) !== hw.ramGb) return;
+        const plan = planDownload(model, best?.estimate.quantId ?? smallest.id,
           hw, { ...offload, userConfirmed: true });
         receipt.textContent = plan.ok
           ? `${model.label}: plan allowed, ${plan.downloadGb} GB download (estimate). Planning only — nothing was downloaded.${plan.warning ? ` Warning: ${plan.warning}` : ""}`
@@ -825,7 +829,7 @@ function modelHubSection(): HTMLElement {
   };
   ram.addEventListener("change", render);
   body.append(
-    h("p", { class: "hint", text: "Local models assessed against your RAM (estimates, engram on SSD where the model has one). A blocked model is refused in code, not just labelled — there is no override. This catalogue plans and refuses; it does not download." }),
+    h("p", { class: "hint", text: "Local models assessed against the RAM you select (estimates, not measured device performance; engram on SSD where the model has one). A blocked model is refused in code, not just labelled — there is no override. This catalogue plans and refuses; it does not download." }),
     h("div", { class: "row" }, h("label", { text: "Machine" }), ram),
     list, receipt,
   );

@@ -20,8 +20,8 @@ try {
       window.__fixtureModel = [];
       window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
       window.__ipc = {
-        kevo_log_append: args => window.__fixtureLogs.push(args),
-        kevo_ask: ({query}) => { window.__fixtureModel.push(query); return 'Synthetic model response.'; },
+        anf_log_append: args => window.__fixtureLogs.push(args),
+        anf_ask: ({query}) => { window.__fixtureModel.push(query); return 'Synthetic model response.'; },
       };
       Object.defineProperty(window, 'speechSynthesis', {value: {
         getVoices: () => [{name: 'Fixture online', lang: 'en-US', localService: false}],
@@ -42,7 +42,7 @@ try {
     await fx.reload(page);
     await go(page, 'jarvis');
     const secret = 'fixture <private text> and open the library';
-    const input = page.getByRole('textbox', {name: 'Type a request for Kevo'});
+    const input = page.getByRole('textbox', {name: 'Type a request for AnF'});
     const inbox = page.locator('[aria-label="Capture inbox on this device"]');
     async function ask(request, expected) {
       const spoken = await page.evaluate(() => window.__fixtureSpeech.length);
@@ -51,7 +51,7 @@ try {
       await page.waitForFunction(([count, prefix]) =>
         window.__fixtureSpeech.slice(count).some(part => part.includes(prefix)), [spoken, expected]);
     }
-    await ask('Kevo, please idea: ' + secret, storageDenied ? 'Kept for this session only' : 'Saved to your capture inbox');
+    await ask('AnF, please idea: ' + secret, storageDenied ? 'Kept for this session only' : 'Saved to your capture inbox');
     assert.equal(await page.locator('#panel-jarvis').isVisible(), true, 'nothing in the payload changed views');
     assert.equal(await inbox.isVisible(), false);
     await ask('show my capture inbox', 'You can read your capture inbox on this device');

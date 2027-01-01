@@ -1,11 +1,11 @@
 /**
- * Kevo Command Desk
+ * AnF Command Desk
  * The assembled command center UI for the AnF workspace.
- * Mounts as section('jarvis', 'Kevo', commandDesk.root) in main.ts.
+ * Mounts as section('jarvis', 'AnF', commandDesk.root) in main.ts.
  *
  * Layout:
  * ┌─────────────────────────────────────────────┐
- * │  Kevo  •  Autonomous Command Center        │
+ * │  AnF  •  Autonomous Command Center        │
  * ├──────────────────┬──────────────────────────┤
  * │  HUD (animated)  │  Agent Cards row         │
  * │                  ├──────────────────────────┤
@@ -16,10 +16,10 @@
  */
 
 import { invoke } from '@tauri-apps/api/core';
-import { createJarvisHud, kevoHudReporter, kevoState } from './jarvis-hud';
-import { kevoRunEnding, kevoRunStatus } from './kevo-run-status';
-import { claimNextWhenIdle, createPendingQueue, createTurnGate, decideBusySend, enqueueFailureMessage, type BusySendMode } from './kevo-pending-queue';
-import { createPendingQueuePanel } from './kevo-pending-queue-panel';
+import { createJarvisHud, anfHudReporter, anfState } from './jarvis-hud';
+import { anfRunEnding, anfRunStatus } from './anf-run-status';
+import { claimNextWhenIdle, createPendingQueue, createTurnGate, decideBusySend, enqueueFailureMessage, type BusySendMode } from './anf-pending-queue';
+import { createPendingQueuePanel } from './anf-pending-queue-panel';
 import { JarvisExecutive, isRealWorkspaceDataOnly, scheduleBriefingData, setRealWorkspaceDataOnly, type WorkspaceBriefingData } from './jarvis-executive';
 import { TomDeveloperAgent } from './agents/tom-developer';
 import { ScoutGrowthAgent } from './agents/scout-growth';
@@ -30,22 +30,23 @@ import {
   ClarificationGate, HoldToTalk, JobGate, MutePolicy, SentenceStreamer,
   VoiceLoopSession, echoOverlap, renewWhileActive,
 } from './voice/voice-live-loop';
-import { KevoEarsListener } from './voice/kevo-ears-listener';
-import { PushToTalkGuard, isTypingTarget, PTT_KEY, PTT_MAX_HOLD_MS, PTT_RELEASE_GRACE_MS } from './voice/kevo-push-to-talk';
+import { AnFEarsListener } from './voice/anf-ears-listener';
+import { PushToTalkGuard, isTypingTarget, PTT_KEY, PTT_MAX_HOLD_MS, PTT_RELEASE_GRACE_MS } from './voice/anf-push-to-talk';
 import { JarvisSpeaker, onlineVoicesAllowed, setOnlineVoicesAllowed } from './voice/jarvis-speaker';
 import { captureInboxTurn, JarvisVoiceAgent, type JarvisActionContext } from './voice/jarvis-voice-agent';
-import { clearJarvisHistory, listFacts, deleteFact, clearFacts, type KevoFact } from './voice/jarvis-memory';
-import { listReminders, listRemindersWithHealth, cancelReminder, clearReminders, type KevoReminder } from './voice/jarvis-schedule';
-import { getTodoItemsWithHealth, type TodoItem } from './voice/kevo-todo-list';
+import { clearJarvisHistory, listFacts, deleteFact, clearFacts, type AnFFact } from './voice/jarvis-memory';
+import { listReminders, listRemindersWithHealth, cancelReminder, clearReminders, type AnFReminder } from './voice/jarvis-schedule';
+import { getTodoItemsWithHealth, type TodoItem } from './voice/anf-todo-list';
 import { buildLocalDailySignalPreview } from './daily-signal-preview';
 import { isEchoOf, unspokenRest } from './voice/jarvis-voice-agent';
 import { JARVIS_VOICE_PACK, getSelectedVoiceId, setSelectedVoiceId } from './voice/jarvis-voice-pack';
-import { kevoLinkBus } from './kevo-link-bus';
-import { createKevoLog, type KevoLogStore } from './kevo-log';
-import { redactReadingFeedAddress } from './voice/kevo-reading-sources';
-import { describeCaptureInbox } from './voice/kevo-capture-inbox';
+import { anfLinkBus } from './anf-link-bus';
+import { createAnFLog, type AnFLogStore } from './anf-log';
+import { redactReadingFeedAddress } from './voice/anf-reading-sources';
+import { describeCaptureInbox } from './voice/anf-capture-inbox';
 import { Bridge } from '../../core/bridge';
-import { runKevoSelfTest } from './kevo-selftest';
+import { runAnFSelfTest } from './anf-selftest';
+import { previewWakePlan, isWakePlanPreview } from './voice/wake-plan-preview';
 import { createSafeDiagnosticExport } from './safe-diagnostic-export';
 import { SessionClock, SessionTimeline, createSessionReplayPanel } from './session-timeline';
 import { loadReadingQueue } from '../article-publishing';
@@ -55,8 +56,8 @@ import { searchCapabilities } from '../../../../shared/domain/desk-capabilities'
 export interface JarvisCommandDeskOptions {
   onNotify?: (msg: string) => void;
   voiceActionContext?: Partial<JarvisActionContext>;
-  /** Kevo's log on this PC; adds "Save log" and "Open log folder" to the voice bar. */
-  log?: KevoLogStore;
+  /** AnF's log on this PC; adds "Save log" and "Open log folder" to the voice bar. */
+  log?: AnFLogStore;
   activeModel?: () => string;
   appVersion?: string;
 }
@@ -159,12 +160,12 @@ export function workspaceTeamCards(data: {
 export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   root: HTMLElement;
   destroy: () => void;
-  listener: JarvisVoiceListener | KevoEarsListener;
+  listener: JarvisVoiceListener | AnFEarsListener;
   speaker: JarvisSpeaker;
   agent: JarvisVoiceAgent;
 } {
-  const notify = options?.onNotify ?? ((msg: string) => { console.log('[Kevo]', msg); });
-  const log = createKevoLog(options?.log?.append);
+  const notify = options?.onNotify ?? ((msg: string) => { console.log('[AnF]', msg); });
+  const log = createAnFLog(options?.log?.append);
 
   // ── Instantiate all subsystems
   const hud = createJarvisHud();
@@ -177,7 +178,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   const root = document.createElement('div');
   root.className = 'jarvis-command-desk';
   root.setAttribute('role', 'region');
-  root.setAttribute('aria-label', 'Kevo Command Center');
+  root.setAttribute('aria-label', 'AnF Command Center');
 
   // ── Inject desk styles
   injectDeskStyles();
@@ -192,7 +193,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       // must not wear a Verified badge.
       listRemindersWithHealth().catch(() => null),
       fetchSystemTelemetry().catch(() => null),
-      Bridge.kevoModelDevice().catch(() => null),
+      Bridge.anfModelDevice().catch(() => null),
     ]);
     let pendingReading: number | null = null;
     try { pendingReading = loadReadingQueue().length; } catch {}
@@ -271,7 +272,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       briefingPanel.replaceChildren(executive.renderSummaryCard(briefing));
       void refreshTeamCards();
       hud.pulseMessage('Briefing complete — ' + briefing.summary);
-      notify('Kevo briefing generated successfully.');
+      notify('AnF briefing generated successfully.');
     } catch (err) {
       notify('Briefing error: ' + String(err));
     } finally {
@@ -287,7 +288,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     btnDailySignal.disabled = true;
     try {
       const errors: string[] = [];
-      let reminders: KevoReminder[] = [];
+      let reminders: AnFReminder[] = [];
       // Read-health variants: the plain loaders never throw (a failed
       // native read returns the stale cache, a corrupt to-do store an
       // empty memory list), so catching alone named nothing and a
@@ -296,13 +297,13 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         const read = await listRemindersWithHealth();
         reminders = read.items;
         if (read.problem) errors.push(read.problem);
-      } catch { errors.push('Kevo reminders'); }
+      } catch { errors.push('AnF reminders'); }
       let todos: TodoItem[] = [];
       try {
         const read = getTodoItemsWithHealth();
         todos = read.items;
         if (read.problem) errors.push(read.problem);
-      } catch { errors.push('Kevo to-do list'); }
+      } catch { errors.push('AnF to-do list'); }
       const brief = buildLocalDailySignalPreview(reminders, todos, errors);
       const card = document.createElement('div');
       card.className = 'jarvis-briefing-card';
@@ -376,8 +377,8 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   });
   let thinking = false;
   let lastReply = '';
-  // Voice live loop: talk while Kevo works, correct mid-flight, barge in.
-  // On-PC ears hear locally, so the mic can stay open while Kevo speaks;
+  // Voice live loop: talk while AnF works, correct mid-flight, barge in.
+  // On-PC ears hear locally, so the mic can stay open while AnF speaks;
   // the browser recogniser cannot, so there the mic rests while speaking
   // (open while thinking) and hold-to-talk is the interrupt. Tauri
   // presence alone is not ears: the path is 'local-pending' until the
@@ -401,7 +402,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   loopStatus.textContent = voiceLoop.sttLabel();
   const showLoop = () => {
     loopStatus.textContent = `${voiceLoop.label()} ${voiceLoop.sttLabel()}` +
-      (mutePolicy.userMuted ? ' Microphone muted by you — Kevo will not unmute it.' : '');
+      (mutePolicy.userMuted ? ' Microphone muted by you — AnF will not unmute it.' : '');
   };
   const transcriptEl = document.createElement('p');
   transcriptEl.className = 'jarvis-speech-status voice-transcript';
@@ -409,9 +410,9 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   transcriptEl.textContent = voiceLoop.transcriptLabel();
   const showTranscript = () => { transcriptEl.textContent = voiceLoop.transcriptLabel(); };
   let turn = 0;
-  /** Notes when the current request's answer starts being spoken (Kevo's log). */
+  /** Notes when the current request's answer starts being spoken (AnF's log). */
   let markSpoken: (() => void) | null = null;
-  /** Things Kevo has to say on its own (a timer going off) that came while it was busy: said once it is free. */
+  /** Things AnF has to say on its own (a timer going off) that came while it was busy: said once it is free. */
   const pending: string[] = [];
   /** Requests sent while a turn runs (typed, spoken, or from a linked device): queued, never dropped, each claimed once. */
   const pendingQueue = createPendingQueue();
@@ -451,19 +452,19 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     // A timer that went off while this was being said is said next.
     void speaker.speak(text).then(() => { if (pending.length && !(thinking || isThinking()) && !speaker.getIsSpeaking()) sayPending(); });
   }
-  const reportState = kevoHudReporter(invoke);
-  /** Last speech failure to show in the pill line until Kevo speaks again. */
+  const reportState = anfHudReporter(invoke);
+  /** Last speech failure to show in the pill line until AnF speaks again. */
   let speechError: string | null = null;
-  /** Shows on the orb, and tells the float HUD, what Kevo is doing right now. */
+  /** Shows on the orb, and tells the float HUD, what AnF is doing right now. */
   const refresh = () => {
-    const state = kevoState({
+    const state = anfState({
       micOn: listener.getListeningState(), awake: listener.isAwake(), thinking: (thinking || isThinking()), speaking: speaker.getIsSpeaking(),
     });
     hud.setState(state);
     reportState(state);
-    kevoLinkBus.setState({
+    anfLinkBus.setState({
       state: state === 'listening' ? 'listening' : state === 'thinking' ? 'thinking' : state === 'speaking' ? 'speaking' : state === 'off' ? 'off' : 'idle',
-      line: state === 'listening' ? 'Listening…' : state === 'thinking' ? 'Thinking…' : state === 'speaking' ? 'Speaking…' : speechError ?? 'Kevo Online',
+      line: state === 'listening' ? 'Listening…' : state === 'thinking' ? 'Thinking…' : state === 'speaking' ? 'Speaking…' : speechError ?? 'AnF Online',
     });
   };
   // Session timeline replay: in-memory ears/vision record, one cursor over
@@ -475,7 +476,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   sessionTimeline.logStatic('/mic', 'state', 'off');
   const replayPanel = createSessionReplayPanel(sessionTimeline);
   const recordSession = (entity: '/mic' | '/wake' | '/asr' | '/tts', kind: 'state' | 'text' | 'scalar', value: string | number) => {
-    try { sessionTimeline.log(entity, kind, value, sessionClock.stamps()); replayPanel.refresh(); } catch { /* replay never breaks Kevo */ }
+    try { sessionTimeline.log(entity, kind, value, sessionClock.stamps()); replayPanel.refresh(); } catch { /* replay never breaks AnF */ }
   };
   const speaker = new JarvisSpeaker({
     onStart: () => {
@@ -487,7 +488,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       micFence.autoMute();
       voiceLoop.beginSpeaking();
       showLoop();
-      // Browser path: mic rests while Kevo speaks. On-PC ears stay open.
+      // Browser path: mic rests while AnF speaks. On-PC ears stay open.
       if (!earsReady()) setSystemMuted(true);
     },
     onSoundStart: () => {
@@ -507,7 +508,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         micFence.autoUnmute(gen);
         if (speaker.getIsSpeaking()) return; // a newer reply took over
         // Speech ended: the mic reopens (browser path included) even
-        // while Kevo is still thinking, so corrections can land. An
+        // while AnF is still thinking, so corrections can land. An
         // explicit user mute still wins inside the policy.
         setSystemMuted(false);
         if (!thinking) listener.resetAwake();
@@ -568,7 +569,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     askAI: options?.voiceActionContext?.askAI,
     searchWeb: options?.voiceActionContext?.searchWeb,
     openUrl: options?.voiceActionContext?.openUrl,
-    // "Change your voice": the same as choosing it in the list, without the recording (Kevo answers in the new voice).
+    // "Change your voice": the same as choosing it in the list, without the recording (AnF answers in the new voice).
     changeVoice: (name) => {
       const short = (v: (typeof JARVIS_VOICE_PACK)[number]) => v.name.replace(/\s*\(.*$/, '').toLowerCase();
       const at = JARVIS_VOICE_PACK.findIndex((v) => v.id === voiceSelect.value);
@@ -582,10 +583,10 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       return next.name.replace(/\s*\(.*$/, '');
     },
     voiceNames: () => JARVIS_VOICE_PACK.map((v) => v.name.replace(/\s*\(.*$/, '')),
-    // A timer going off: always listed, and said aloud now or, if Kevo is busy, right after the current answer.
+    // A timer going off: always listed, and said aloud now or, if AnF is busy, right after the current answer.
     announce: (text) => {
       log('timer_fired', { text });
-      hud.pulseMessage(`Kevo: ${text}`);
+      hud.pulseMessage(`AnF: ${text}`);
       pending.push(text);
       if (!(thinking || isThinking()) && !speaker.getIsSpeaking()) sayPending();
     },
@@ -615,11 +616,11 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
 
   /** Carries out one request, spoken or typed, and answers it. */
   async function handleCommand(request: string, typed = false): Promise<void> {
-    // Kevo's own words coming back through the microphone are not a command. Typed text is never an echo.
+    // AnF's own words coming back through the microphone are not a command. Typed text is never an echo.
     if (thinking || isThinking()) return;
     const privateCapture = captureInboxTurn(request) !== null;
     const requestLabel = privateCapture ? 'Capture inbox request' : redactReadingFeedAddress(request);
-    // Kevo's own voice coming back is never a command: checked against
+    // AnF's own voice coming back is never a command: checked against
     // the actual sentences spoken this job, not only the last reply.
     if (!typed && (isEchoOf(request, lastReply) ||
         (voiceLoop.speakingReference() && echoOverlap(request, voiceLoop.speakingReference()) >= 0.8))) {
@@ -627,6 +628,18 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       return;
     }
     clearCaptureInbox();
+    // Private plan previews never enter speech, command history, logging,
+    // model dispatch, reminder writes or the linked-device reply.
+    if (isWakePlanPreview(request)) {
+      hud.setHeard('');
+      const neutral = 'Wake plan preview is local to this screen; no alarm is set.';
+      lastReply = neutral;
+      hud.setReply(typed ? (previewWakePlan(request) ?? neutral) : 'Type the wake plan in the request box for a private preview. No alarm set.');
+      listener.setMuted(false);
+      listener.keepAwake();
+      refresh();
+      return;
+    }
     // Thinking from here, before any prefix work: a throw in the
     // synchronous prefix still has a current turn whose finally
     // below drains the queue instead of stranding it. Two tokens, one
@@ -661,7 +674,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       if (typeof options?.voiceActionContext?.setFloatBadge === 'function') {
         options.voiceActionContext.setFloatBadge(badge);
       } else {
-        try { void invoke('kevo_hud_set_badge', { badge }).catch(() => {}); } catch {}
+        try { void invoke('anf_hud_set_badge', { badge }).catch(() => {}); } catch {}
       }
     };
 
@@ -672,7 +685,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     try {
     hud.setHeard(requestLabel);
     hud.pulseMessage(`You: ${requestLabel}`);
-    // "this/it" resolves against session mentions, or Kevo asks and
+    // "this/it" resolves against session mentions, or AnF asks and
     // actually waits: the job does not run on a guess. The next short
     // answer folds into the held request; a full new request replaces it.
     // Private capture turns never enter mention memory or the loop log.
@@ -702,15 +715,15 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     thinking = true;
     jobs.noteThinking(job);
     activeJobToken = job;
-    kevoRunStatus.start(heardAt); // the HUD clock; the model path adds model/round/tool facts
+    anfRunStatus.start(heardAt); // the HUD clock; the model path adds model/round/tool facts
     stopBtn.hidden = false;
-    // Talk while Kevo works: the microphone stays open so "stop", a
+    // Talk while AnF works: the microphone stays open so "stop", a
     // correction, or a new request can land mid-flight (routed in
     // onFinalSpeech). Without on-PC ears it rests only while speaking.
     clearTimeout(unmuteTimer);
     micFence.autoMute();
     // Mic open while thinking on both paths; on the browser path it
-    // rests only while Kevo speaks. Explicit user mute always wins.
+    // rests only while AnF speaks. Explicit user mute always wins.
     setSystemMuted(!earsReady() && speaker.getIsSpeaking());
     // No wake word needed while this job runs: the window renews for
     // as long as the job is actually active, never expiring mid-job.
@@ -773,7 +786,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       // turn and discard the newer turn's answer. First ending wins
       // in the bus, so a Stop already shown as Cancelled is never
       // overwritten when the abandoned work returns.
-      if (turnGate.endThinking(asked)) kevoRunStatus.finish(kevoRunEnding(actionStatus, actionReason));
+      if (turnGate.endThinking(asked)) anfRunStatus.finish(anfRunEnding(actionStatus, actionReason));
     }
     if (actionName === 'ai_conversation' && reply && reply.trim()) {
       recordTtfs();
@@ -790,7 +803,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     });
     renderActionList();
     if (job !== turn || !turnGate.isCurrent(asked)) {
-      // Stopped, or a new conversation was started, while Kevo was
+      // Stopped, or a new conversation was started, while AnF was
       // working: this answer is not wanted, and this stale turn
       // drains nothing — Stop cleared the queue, or the newer turn
       // owns draining what queued behind it.
@@ -808,7 +821,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     recordSession('/tts', 'scalar', reply.length);
     if (reply) {
       hud.setReply(reply);
-      hud.pulseMessage(`Kevo: ${reply}`);
+      hud.pulseMessage(`AnF: ${reply}`);
     }
     refresh();
     // The whole answer is here. A last sentence whose event has not arrived yet is spoken from the answer itself.
@@ -858,7 +871,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       // nothing, and leaves the newer turn's thinking untouched.
       if (turnGate.finish(asked)) {
         stopBtn.hidden = true;
-        // A typed request queued while Kevo was busy runs next,
+        // A typed request queued while AnF was busy runs next,
         // claimed once; timer announcements wait until it empties.
         // Never drain into a waiting clarification: queued text would
         // be folded in as its answer. The answer turn drains instead.
@@ -885,7 +898,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     }
   }
 
-  kevoLinkBus.setCommandHandler(async (request: string) => {
+  anfLinkBus.setCommandHandler(async (request: string) => {
     // Link-bus sends join the same queue as typed sends: while a turn
     // runs (or requests already wait) a linked-device request queues
     // behind them instead of being dropped by the busy guard, and the
@@ -904,7 +917,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     return lastReply;
   });
 
-  kevoLinkBus.setApprovalHandler((id, approved) => {
+  anfLinkBus.setApprovalHandler((id, approved) => {
     const current = voiceAgent.getPendingApproval();
     if (current && String(current.id) === String(id)) {
       if (current.answer) {
@@ -916,7 +929,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     }
   });
 
-  /** Stops whatever Kevo is doing: the answer being written and the one being spoken. */
+  /** Stops whatever AnF is doing: the answer being written and the one being spoken. */
   function stopNow(explicitUserStop = true, keepQueue = false): void {
     clearCaptureInbox();
     turnGate.stop(); // the abandoned turn is stale: it clears nothing, drains nothing
@@ -928,7 +941,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     sessionClock.nextTurn(); // keep replay turn stamps in step with the desk
     recordSession('/tts', 'state', 'stopped');
     thinking = false;
-    kevoRunStatus.finish('cancelled');
+    anfRunStatus.finish('cancelled');
     voiceAgent.abandon();
     options?.voiceActionContext?.cancelAI?.();
     pending.length = 0; // Stop means quiet; a timer that went off is still listed under Activity
@@ -967,7 +980,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     clarifyGate.cancel();
     thinking = false;
     cancelAwakeRenewal?.(); cancelAwakeRenewal = null;
-    kevoRunStatus.finish('cancelled');
+    anfRunStatus.finish('cancelled');
     voiceAgent.abandon();
     options?.voiceActionContext?.cancelAI?.();
     speaker.stop();
@@ -1009,17 +1022,18 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   const typeInput = document.createElement('input');
   typeInput.type = 'text';
   typeInput.placeholder = 'Or type what you need';
-  typeInput.setAttribute('aria-label', 'Type a request for Kevo');
+  typeInput.setAttribute('aria-label', 'Type a request for AnF');
   typeInput.maxLength = 500;
+  typeInput.title = 'Private wake plan: type plan my wake tomorrow at 6 AM for 8 AM, prep 30 minutes, travel 20 minutes, buffer 0 minutes.';
   const typeSend = makeBtn('Ask', '', () => {});
   typeSend.type = 'submit';
-  // What a send means while Kevo is busy. Steer is labelled with its
+  // What a send means while AnF is busy. Steer is labelled with its
   // honest fallback in the control itself: the running turn accepts
   // no injected steering yet, so a steer send queues — it never
   // pretends to have reached the model.
   const busyModeSelect = document.createElement('select');
   busyModeSelect.className = 'jarvis-busy-mode';
-  busyModeSelect.setAttribute('aria-label', 'If Kevo is busy when you send');
+  busyModeSelect.setAttribute('aria-label', 'If AnF is busy when you send');
   for (const [value, label] of [
     ['queue', 'Queue if busy'],
     ['steer', 'Steer if busy (queues — not available yet)'],
@@ -1091,7 +1105,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       return;
     }
     typeInput.value = '';
-    speaker.stop(); // a new request replaces what Kevo was saying
+    speaker.stop(); // a new request replaces what AnF was saying
     void handleCommand(request, true).catch((err) => {
       log('turn_error', { error: String(err).slice(0, 200) });
     });
@@ -1106,11 +1120,11 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   micBtn.className = 'jarvis-mic-btn';
   micBtn.textContent = 'Turn microphone on';
   micBtn.setAttribute('aria-pressed', 'false');
-  micBtn.title = 'Commands need “Kevo”, except right after you turn the microphone on or Kevo replies.';
+  micBtn.title = 'Commands need “AnF”, except right after you turn the microphone on or AnF replies.';
 
   const voiceSelect = document.createElement('select');
   voiceSelect.className = 'jarvis-voice-select';
-  voiceSelect.setAttribute('aria-label', 'Kevo’s voice');
+  voiceSelect.setAttribute('aria-label', 'AnF’s voice');
   for (const v of JARVIS_VOICE_PACK) {
     const opt = document.createElement('option');
     opt.value = v.id;
@@ -1163,12 +1177,12 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       refresh();
     },
     onInterimSpeech: (transcript) => {
-      voiceLoop.noteInterim(diagnosticRequest(transcript));
+      voiceLoop.noteInterim(isWakePlanPreview(transcript) ? '' : diagnosticRequest(transcript));
       showTranscript();
       if (listener.isAwake()) {
-        hud.setHeard(diagnosticRequest(transcript));
+        hud.setHeard(isWakePlanPreview(transcript) ? '' : diagnosticRequest(transcript));
         recordSession('/asr', 'state', 'hearing');
-        recordSession('/asr', 'text', diagnosticRequest(transcript));
+        if (!isWakePlanPreview(transcript)) recordSession('/asr', 'text', diagnosticRequest(transcript));
       }
     },
     onWakeWord: (word) => {
@@ -1195,7 +1209,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       // being spoken; echo of the question is filtered in handleCommand.
       if (clarifyGate.waiting && !thinking) { speaker.stop(); void handleCommand(finalTranscript); return; }
       if (!thinking && !speaker.getIsSpeaking()) { void handleCommand(finalTranscript); return; }
-      // Heard while Kevo works or speaks: stop / correct / replace / echo.
+      // Heard while AnF works or speaks: stop / correct / replace / echo.
       // Redact before record/log/summary: capture-inbox turns never
       // reach the loop recorder, the log, or the session summary raw.
       const decision = voiceLoop.midFlight(finalTranscript, {
@@ -1242,7 +1256,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       }
       else {
         // echo / ignore: work continues, and listening reopens so the
-        // next words land without a wake word. While Kevo is still
+        // next words land without a wake word. While AnF is still
         // speaking on the browser path the mic stays resting (its
         // speech-end reopens it); an explicit user mute always wins
         // inside the policy.
@@ -1253,7 +1267,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       }
     },
     onBargeIn: () => {
-      // Talking over Kevo stops playback; the words that follow are routed
+      // Talking over AnF stops playback; the words that follow are routed
       // as stop / correction / new intent by onFinalSpeech above.
       voiceLoop.bargeIn();
       log('barge_in', {});
@@ -1272,7 +1286,8 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     },
     // Neutral receipt only: ignored speech text never enters replay.
     onIgnored: (text, reason) => {
-      log('ignored', { text: diagnosticRequest(text), reason });
+      // Never log private plan inputs or capture-inbox text.
+      if (!isWakePlanPreview(text)) log('ignored', { text: diagnosticRequest(text), reason });
       recordSession('/asr', 'state', `ignored:${reason}`);
     },
     onError: (err, code) => {
@@ -1282,21 +1297,21 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     },
   };
 
-  // In the desktop app on PC, Kevo Ears (sherpa-onnx) is the sole hearing pipeline.
-  const listener: JarvisVoiceListener | KevoEarsListener = tauriShell
-    ? new KevoEarsListener({ ...listenerOptions, onStatus: (text) => { speechStatusEl.textContent = text; } })
+  // In the desktop app on PC, AnF Ears (sherpa-onnx) is the sole hearing pipeline.
+  const listener: JarvisVoiceListener | AnFEarsListener = tauriShell
+    ? new AnFEarsListener({ ...listenerOptions, onStatus: (text) => { speechStatusEl.textContent = text; } })
     : new JarvisVoiceListener(listenerOptions);
   if (!tauriShell && !listener.isSupported()) voiceLoop.setSttPath('unavailable');
   showLoop();
 
-  // Hold-to-talk: press and speak, release to send. Pressing while Kevo
-  // speaks barges in honestly — Kevo stops talking first, then listens.
+  // Hold-to-talk: press and speak, release to send. Pressing while AnF
+  // speaks barges in honestly — AnF stops talking first, then listens.
   const holdBtn = document.createElement('button');
   holdBtn.type = 'button';
   holdBtn.className = 'jarvis-mic-btn voice-hold-btn primary';
   holdBtn.textContent = 'Hold to talk';
   holdBtn.setAttribute('aria-pressed', 'false');
-  holdBtn.title = 'Press and hold while you speak; release to send. Works while Kevo is working or speaking.';
+  holdBtn.title = 'Press and hold while you speak; release to send. Works while AnF is working or speaking.';
   // Release restores the exact prior microphone state: off again if it
   // was off, explicit user mute back on if it was on. The label says
   // Listening only once the microphone is actually open.
@@ -1369,7 +1384,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       micFence.stopByUser();
       hold.restoreNow();
       listener.stop();
-      speaker.stop(); // turning the microphone off also stops Kevo talking
+      speaker.stop(); // turning the microphone off also stops AnF talking
     } else if (!listener.start()) {
       speechStatusEl.textContent = 'The microphone or speech recognition is not available in this window. Check the microphone permission in Windows settings.';
     } else {
@@ -1459,7 +1474,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   });
   realDataToggle.append(realDataBox, ' Real data only');
 
-  // Kevo remembers the last few exchanges; this starts over.
+  // AnF remembers the last few exchanges; this starts over.
   const forgetBtn = makeBtn('New conversation', '', () => {
     stopNow(); // also abandons an answer being written, so it is never saved into the fresh conversation
     clearJarvisHistory();
@@ -1471,18 +1486,18 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     lastReply = '';
     hud.setHeard('');
     micFence.resumeByUser(); // this click is the explicit restart after stopNow's fence
-    hud.setReply('Starting fresh. Say “Kevo” and what you need.');
+    hud.setReply('Starting fresh. Say “AnF” and what you need.');
     hud.pulseMessage('New conversation started');
   });
 
   voiceBar.append(micBtn, holdBtn, stopBtn, voiceSelect, previewBtn, forgetBtn);
-  // Kevo's log stays on this PC; Save log puts a copy in Downloads for a test report.
+  // AnF's log stays on this PC; Save log puts a copy in Downloads for a test report.
   const store = options?.log;
   if (store) {
     voiceBar.append(
       makeBtn('Save log', '', async () => {
-        try { speechStatusEl.textContent = `Kevo's log saved to ${await store.save()}`; }
-        catch (err) { speechStatusEl.textContent = `Could not save Kevo's log: ${String(err).replace(/^Error:\s*/, '')}`; }
+        try { speechStatusEl.textContent = `AnF's log saved to ${await store.save()}`; }
+        catch (err) { speechStatusEl.textContent = `Could not save AnF's log: ${String(err).replace(/^Error:\s*/, '')}`; }
       }),
       makeBtn('Open log folder', '', async () => {
         try { await store.openFolder(); }
@@ -1499,7 +1514,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     return undefined;
   };
 
-  // "Run self-test" button on the Kevo screen (Phase 0 step 0.4b)
+  // "Run self-test" button on the AnF screen (Phase 0 step 0.4b)
   const safeDiagnostic = createSafeDiagnosticExport();
   const btnRunSelfTest = makeBtn('Run self-test', '', async () => {
     if (btnRunSelfTest.disabled) return;
@@ -1508,7 +1523,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     speechStatusEl.textContent = 'Running self-test...';
     try {
       if (options?.voiceActionContext) options.voiceActionContext.dryRun = true;
-      const report = await runKevoSelfTest({
+      const report = await runAnFSelfTest({
         agent: voiceAgent,
         speaker,
         stop: () => stopNow(false),
@@ -1537,13 +1552,13 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   });
   voiceBar.append(btnRunSelfTest, summaryBtn, onlineToggle, voiceEngineIndicator, speechStatusEl, loopStatus, transcriptEl, safeDiagnostic.root);
 
-  // When launched with --kevo-selftest, start listening in dry-run, execute the self-test, and quit
-  void Bridge.isKevoSelftest().then(async (selftestActive) => {
+  // When launched with --anf-selftest, start listening in dry-run, execute the self-test, and quit
+  void Bridge.isAnFSelftest().then(async (selftestActive) => {
     if (selftestActive) {
       if (options?.voiceActionContext) options.voiceActionContext.dryRun = true;
       listener.start();
       try {
-        await runKevoSelfTest({
+        await runAnFSelfTest({
           agent: voiceAgent,
           speaker,
           stop: () => stopNow(false),
@@ -1563,7 +1578,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   // Action Activity & Verification Card (Phase 5 Step 5.4)
   const actionSection = document.createElement('section');
   actionSection.className = 'jarvis-action-card';
-  actionSection.setAttribute('aria-label', 'Kevo Action Activity & Verification');
+  actionSection.setAttribute('aria-label', 'AnF Action Activity & Verification');
 
   const actionHeader = document.createElement('div');
   actionHeader.className = 'jarvis-panel-header';
@@ -1629,7 +1644,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   // Memory Card (Phase 3 Step 3.4)
   const memorySection = document.createElement('section');
   memorySection.className = 'jarvis-memory-card';
-  memorySection.setAttribute('aria-label', 'Kevo Memory');
+  memorySection.setAttribute('aria-label', 'AnF Memory');
 
   const memHeader = document.createElement('div');
   memHeader.className = 'jarvis-panel-header';
@@ -1653,12 +1668,12 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   async function renderMemoryList(): Promise<void> {
     const facts = (options?.voiceActionContext?.listFacts
       ? await options.voiceActionContext.listFacts()
-      : await listFacts()) as KevoFact[];
+      : await listFacts()) as AnFFact[];
     memListEl.replaceChildren();
     if (!facts || facts.length === 0) {
       const empty = document.createElement('li');
       empty.className = 'jarvis-memory-empty';
-      empty.textContent = 'No remembered facts yet. Say "Remember that..." to teach Kevo a preference.';
+      empty.textContent = 'No remembered facts yet. Say "Remember that..." to teach AnF a preference.';
       memListEl.appendChild(empty);
       return;
     }
@@ -1691,7 +1706,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   // Schedule Card (Phase 4 Step 4.5)
   const scheduleSection = document.createElement('section');
   scheduleSection.className = 'jarvis-schedule-card';
-  scheduleSection.setAttribute('aria-label', 'Kevo Reminders & Schedule');
+  scheduleSection.setAttribute('aria-label', 'AnF Reminders & Schedule');
 
   const schedHeader = document.createElement('div');
   schedHeader.className = 'jarvis-panel-header';
@@ -1727,7 +1742,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   async function renderScheduleList(): Promise<void> {
     const reminders = (options?.voiceActionContext?.listReminders
       ? await options.voiceActionContext.listReminders()
-      : await listReminders()) as KevoReminder[];
+      : await listReminders()) as AnFReminder[];
     schedListEl.replaceChildren();
     if (!reminders || reminders.length === 0) {
       const empty = document.createElement('li');
@@ -1777,16 +1792,16 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   // Read-only capability list: search + copy a phrase; tapping never runs it.
   const capSection = document.createElement('section');
   capSection.className = 'jarvis-capabilities';
-  capSection.setAttribute('aria-label', 'What Kevo can do');
+  capSection.setAttribute('aria-label', 'What AnF can do');
   const capTitle = document.createElement('h3');
   capTitle.className = 'jarvis-panel-title';
-  capTitle.textContent = 'What Kevo can do';
+  capTitle.textContent = 'What AnF can do';
   const capHint = document.createElement('p');
   capHint.textContent = 'Phrases the voice agent and palette handle today. Copy one, then say or type it — this list itself runs nothing.';
   const capSearch = document.createElement('input');
   capSearch.type = 'search';
   capSearch.placeholder = 'Search commands…';
-  capSearch.setAttribute('aria-label', 'Search what Kevo can do');
+  capSearch.setAttribute('aria-label', 'Search what AnF can do');
   const capList = document.createElement('ul');
   const capStatus = document.createElement('p');
   capStatus.setAttribute('role', 'status');
@@ -1811,13 +1826,13 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   renderCaps();
   capSection.append(capTitle, capHint, capSearch, capList, capStatus);
 
-  // The page already shows "Kevo" as its title, so the desk does not repeat it.
+  // The page already shows "AnF" as its title, so the desk does not repeat it.
   root.append(hud.root, typeBox, queuePanel.root, voiceBar, captureInbox, actionSection, capSection, replayPanel.root, memorySection, scheduleSection, team);
 
   function destroy(): void {
     safeDiagnostic.dispose();
-    kevoLinkBus.setCommandHandler(async () => {});
-    kevoLinkBus.setApprovalHandler(() => {});
+    anfLinkBus.setCommandHandler(async () => {});
+    anfLinkBus.setApprovalHandler(() => {});
     listener.stop();
     speaker.stop();
     clearTimeout(unmuteTimer);
@@ -1843,7 +1858,7 @@ function injectDeskStyles(): void {
   const style = document.createElement('style');
   style.id = 'jarvis-desk-styles';
   style.textContent = `
-    /* Uses the workspace tokens from anf-design.css, so Kevo follows the light, dark and theme-pack looks. */
+    /* Uses the workspace tokens from anf-design.css, so AnF follows the light, dark and theme-pack looks. */
     .jarvis-command-desk {
       display: flex;
       flex-direction: column;
