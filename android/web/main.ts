@@ -21,7 +21,7 @@ import {clipText} from '../../windows/src/workspace/reader-data';
 import {summaries,readProject,backupProjects,summary,signature,type Summary} from './storage';
 import {newSyncId,toWire,fromWire,syncFailureKind,utf8Prefix,restoreEitherHost,type Snapshot} from './sync';
 import {androidBuildStamp,androidVersion,androidVersionLabel} from './app-version';
-import {compareVersions,newerAndroidRelease,pickAndroidRelease,resolveBuildIdentity,runManualUpdateCheck,startUpdatePopup,type UpdateCheckResult} from '../../windows/src/workspace/update-popup';
+import {androidReleaseNotice,newerAndroidRelease,pickAndroidRelease,resolveBuildIdentity,runManualUpdateCheck,startUpdatePopup,type UpdateCheckResult} from '../../windows/src/workspace/update-popup';
 import {decryptPack,encryptPack} from '../../windows/src/workspace/encrypted-pack';
 import '../../windows/src/always-forever-sans.css';
 import './style.css';
@@ -584,34 +584,29 @@ const checkAndroidUpdate=async():Promise<UpdateCheckResult|null>=>{
   try{persistedIdentity=localStorage.getItem('anf-build-identity');}catch{}
   const identity=resolveBuildIdentity(androidBuildStamp,persistedIdentity,androidVersion);
   if(identity&&identity!==persistedIdentity){try{localStorage.setItem('anf-build-identity',identity);}catch{}}
-  const releases=JSON.parse(metadata);
+  const releases:unknown=JSON.parse(metadata);
   const pick=pickAndroidRelease(releases,identity??androidVersion,
    {sameBasePlainOnce:!identity}); // marker never burned at check time; Later/Skip prefs govern repeats
   if(!pick){
-   // Newer release, no verified Android file yet: say so, never
-   // claim the installed version is the latest.
-   if(!Array.isArray(releases))throw Error('Could not check for updates.');
+   // Newer release, no verified Android file yet: popup says so with
+   // Download disabled, never claims latest. Ahead/current/none answer
+   // as a manual notice; malformed metadata is a failed check.
    const newer=newerAndroidRelease(releases,identity??androidVersion);
-   if(!newer){
-    // Ahead of the newest release is named, never "latest".
-    const tags=releases.map((r:any)=>typeof r?.tag_name==='string'?r.tag_name.replace(/^v/,''):null)
-      .filter(Boolean) as string[];
-    const ahead=tags.length&&tags.every(t=>(compareVersions(t,androidVersion)??0)<0);
-    if(ahead)return {offer:{current:androidVersion,latest:androidVersion,
-      platform:'Android',downloadable:false,actionLabel:'Ahead of latest',
-      note:`You have ${androidVersion}, ahead of the latest published release.`},
-     update:async()=>({message:'Nothing to download.'})};
-    return null;
+   if(newer){
+    const notice=`AnF ${newer.latest} is out, but no verified Android file yet. Nothing was downloaded — check again later.`;
+    return {offer:{current:androidVersion,latest:newer.latest,newer:true,platform:'Android',
+      publishedAt:newer.publishedAt,notes:newer.notes,downloadable:false,notice,
+      actionLabel:'No verified file for this phone yet'},
+     update:async()=>({message:notice})};
    }
-   return {offer:{current:androidVersion,latest:newer.latest,newer:true,
-     platform:'Android',publishedAt:newer.publishedAt,notes:newer.notes,
-     downloadable:false,actionLabel:'Not ready for this phone yet',
-     note:`AnF ${newer.latest} is out, but no verified Android file yet. Nothing was downloaded — check again later.`},
-    update:async()=>({message:`AnF ${newer.latest} is out, but no verified Android file yet. Nothing was downloaded — check again later.`})};
+   const notice=androidReleaseNotice(releases,identity??androidVersion);
+   if(!notice)throw Error('Could not check for updates. The release list was not readable.');
+   return {offer:{current:identity??androidVersion,latest:identity??androidVersion,newer:false,
+     platform:'Android',downloadable:false,notice},
+    update:async()=>({message:notice})};
   }
   return {
-   offer:{...pick.offer,actionLabel:'Download now',digest:pick.digest,
-    fileName:pick.assetUrl.split('/').pop()??null,
+   offer:{...pick.offer,actionLabel:'Download now',
     progressLabel:'Downloading the update inside AnF… Pause keeps what arrived; Resume continues it.'},
    pause:async()=>{native.cancelUpdateDownload?.();},
    update:async(onProgress)=>{
@@ -634,15 +629,17 @@ const checkAndroidUpdate=async():Promise<UpdateCheckResult|null>=>{
      }}};
    },
   };
- }catch(error){if(error instanceof Error&&/release list|installed Android/.test(error.message))throw error;return null;}
+ }catch(error){throw error instanceof Error?error:Error('Could not check for updates.');}
 };
 startUpdatePopup(root,checkAndroidUpdate);
 // Manual check: a physical tap in Settings always answers, even for a
 // version the automatic popup was told to skip or remind about later.
 const updateStatus=h('p',{class:'muted',role:'status',text:'AnF checks for a newer release on launch, on close and every 6 hours, and pops up by itself. Nothing downloads without your tap.'});
-const updateCheckBtn=button('Check for updates',()=>{updateCheckBtn.disabled=true;updateStatus.textContent='Checking…';void runManualUpdateCheck(root,checkAndroidUpdate).then(outcome=>{
- updateStatus.textContent=outcome==='shown'?'A newer release is available — see the popup.'
-  :outcome==='none'?'You have the latest published version.'
-  :'Could not check for updates. Check your connection and tap Check for updates again.';
+const updateCheckBtn=button('Check for updates',()=>{updateCheckBtn.disabled=true;updateStatus.textContent='Checking…';void runManualUpdateCheck(root,checkAndroidUpdate,
+ {onNotice:message=>{updateStatus.textContent=message;}}).then(outcome=>{
+ if(outcome==='shown')updateStatus.textContent='A newer release is available — see the popup.';
+ else if(outcome==='failed')updateStatus.textContent='Could not check for updates. Check your connection and tap Check for updates again.';
+ else if(outcome==='none')updateStatus.textContent='Could not check for updates. Tap Check for updates again.';
+ // 'notice' already answered honestly via onNotice.
 }).finally(()=>{updateCheckBtn.disabled=false;});});
 panels.get('settings')?.append(h('h2',{text:'Updates'}),updateStatus,updateCheckBtn);

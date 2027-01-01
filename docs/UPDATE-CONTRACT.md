@@ -39,7 +39,7 @@ the workflow, is the fix that keeps that from recurring silently.
 2. **Download and open stay separate taps**: Download now downloads **inside
    AnF** (user, Dec 28, 2026: one click, download starts in-app, never a
    browser/Hugging Face reroute) — the button carries the size, a real
-   progress panel shows at once with measured bytes, Pause keeps the partial and Resume
+   progress panel shows at once with measured bytes, Pause/Cancel keep the partial and Resume
    continues it (Range), a free-space check refuses plainly before bytes
    move, and SHA-256 must match before anything is offered. Opening the
    installer is its own tap after verification. The app never runs what it
