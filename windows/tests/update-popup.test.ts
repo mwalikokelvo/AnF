@@ -539,3 +539,93 @@ test("what's new round 13: headings nest under summary, Win 11 labels scoped", (
   assert.deepEqual(briefNotes('- Win back your mornings\n- Faster sync', 'Android'),
     ['Win back your mornings', 'Faster sync'], 'bare win stays an ordinary word');
 });
+
+test("what's new round 14: structural heading in closed details never evicts summary+parent", () => {
+  // Exact re-review probe, both platforms.
+  const exact = "## Windows\n<details><summary>Download</summary>\n## What's new\n"
+    + '- Secret generic\n</details>\n- Tray polish';
+  assert.deepEqual(briefNotes(exact, 'Android'), []);
+  assert.deepEqual(briefNotes(exact, 'Windows'), ['Tray polish']);
+  // Full matrix: parent x summary x inner heading form. A heading inside
+  // a details that actually closes nests under the summary at any
+  // structural level; the parent bullet resumes after the close.
+  const inners: [string, string][] = [
+    ["# What's new", 'generic'], ["## What's new", 'generic'],
+    ["### What's new", 'generic'], ["<h1>What's new</h1>", 'generic'],
+    ["<h2>What's new</h2>", 'generic'], ["<h3>What's new</h3>", 'generic'],
+    ["**What's new**", 'generic'], ["What's new:", 'generic'],
+    ["What's new\n---", 'generic'],
+    ['## Windows', 'windows'], ['# Windows', 'windows'],
+    ['<h2>Windows</h2>', 'windows'], ['**Windows**', 'windows'],
+    ['## Android', 'android'], ['<h2>Android</h2>', 'android'],
+    ['## Download', 'download'], ['<h2>Download</h2>', 'download'],
+    ['**Download**', 'download'],
+  ];
+  for (const parent of ['## Windows', '## Download', '']) {
+    for (const summary of ['Download', 'Windows', "What's new"]) {
+      for (const [inner, kind] of inners) {
+        const body = [parent, `<details><summary>${summary}</summary>`, inner,
+          '- Secret generic', '</details>', '- Tray polish']
+          .filter(Boolean).join('\n');
+        const skip = parent === '## Download' || summary === 'Download';
+        const secretAndroid = !skip && kind !== 'download'
+          && (kind === 'android'
+            || !(parent === '## Windows' || summary === 'Windows' || kind === 'windows'));
+        const secretWindows = !skip && kind !== 'download' && kind !== 'android';
+        const label = `${parent || 'none'} | ${summary} | ${inner}`;
+        assert.deepEqual(briefNotes(body, 'Android'),
+          [...(secretAndroid ? ['Secret generic'] : []),
+           ...(parent === '' ? ['Tray polish'] : [])], label);
+        assert.deepEqual(briefNotes(body, 'Windows'),
+          [...(secretWindows ? ['Secret generic'] : []),
+           ...(parent === '## Download' ? [] : ['Tray polish'])], label);
+      }
+    }
+  }
+  // Opposite: an unclosed details must not eat the next genuine section.
+  for (const head of ["## What's new", "# What's new", "<h2>What's new</h2>"]) {
+    const body = `<details><summary>Download</summary>\n${head}\n- Faster sync`;
+    assert.deepEqual(briefNotes(body, 'Android'), ['Faster sync'], head);
+    assert.deepEqual(briefNotes(body, 'Windows'), ['Faster sync'], head);
+  }
+  assert.deepEqual(briefNotes(
+    "<details><summary>Download</summary>\n- Secret generic\n## What's new\n- Faster sync",
+    'Windows'), ['Faster sync'], 'secret before the exit heading stays skipped');
+  assert.deepEqual(briefNotes(
+    "## Download\n<details><summary>What's new</summary>\n- Secret generic\n"
+    + '## What changed\n- Faster sync', 'Android'), ['Faster sync'],
+    'round 12 sibling exit from unclosed details preserved');
+  assert.deepEqual(briefNotes(
+    "<details><summary>Download</summary>\n### What's new\n- Secret generic\n"
+    + '## What changed\n- Faster sync', 'Windows'), ['Faster sync'],
+    'deeper heading nests under an unclosed summary, peer heading exits');
+  assert.deepEqual(briefNotes(
+    "## Windows\n<details><summary>Download</summary>\n### What's new\n- Secret generic",
+    'Windows'), [], 'child heading of the parent still nests in unclosed details');
+  // Same-line order: summary before an HTML heading scopes it; a close
+  // before a heading makes that heading genuinely outside.
+  assert.deepEqual(briefNotes(
+    "## Windows\n<details><summary>Download</summary><h2>What's new</h2>\n"
+    + '- Secret generic\n</details>\n- Tray polish', 'Windows'), ['Tray polish']);
+  assert.deepEqual(briefNotes(
+    "## Windows\n<details><summary>Download</summary>\n</details><h2>What's new</h2>\n"
+    + '- Faster sync', 'Android'), ['Faster sync'],
+    'heading after the close on the same line is outside');
+  assert.deepEqual(briefNotes(
+    "## Windows\n<details><h2>What's new</h2><summary>Download</summary>\n"
+    + '- Secret generic\n</details>\n- Tray polish', 'Windows'), ['Tray polish']);
+  assert.deepEqual(briefNotes(
+    "## Windows\n<details>\n<summary>\nDownload\n</summary>\n## What's new\n"
+    + '- Secret generic\n</details>\n- Tray polish', 'Windows'), ['Tray polish'],
+    'summary words on their own line still set the floor');
+  // One close matches the inner details; the unclosed outer still exits
+  // on the next structural sibling, parent bullet restored in between.
+  const oneClose = '## Windows\n<details><summary>Windows</summary>\n'
+    + "<details><summary>Download</summary>\n## What's new\n- Secret generic\n</details>\n"
+    + '- Tray polish\n## What changed\n- Faster sync';
+  assert.deepEqual(briefNotes(oneClose, 'Android'), ['Faster sync']);
+  assert.deepEqual(briefNotes(oneClose, 'Windows'), ['Tray polish', 'Faster sync']);
+  assert.deepEqual(briefNotes(
+    '<!-- <details> -->\n## What\'s new\n- Faster sync', 'Windows'),
+    ['Faster sync'], 'a details mention in a comment opens no scope');
+});
