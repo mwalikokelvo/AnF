@@ -1,0 +1,16 @@
+✔ empty board computes honest zeros, never sample figures (5.935142ms)
+✔ today, week rate and open tasks come from checks (0.673811ms)
+✔ energy stats: today, week/year average, best day, good days (0.541622ms)
+✔ balance prefers goal progress, falls back to habit checks (0.436955ms)
+✔ year numbers count only this year (0.557856ms)
+✔ year weeks grid and weeks left (1.442093ms)
+✔ parse drops malformed data and round-trips clean state (1.535854ms)
+✔ panel is wired primary-first with folded secondary sections (1.042564ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 278.246508
