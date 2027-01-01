@@ -54,6 +54,5 @@ test('checking is automatic; downloading and opening stay explicit taps', () => 
   // Previous-release access is folded in the panel, never in the popup;
   // the update download itself is never rerouted.
   assert.match(panel, /Previous version/);
-  assert.doesNotMatch(panel.slice(panel.indexOf('startDesktopUpdatePopup')),
-    /open_url|download page/i);
+  assert.doesNotMatch(panel, /open_url|download page/i);
 });

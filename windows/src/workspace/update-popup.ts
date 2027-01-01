@@ -164,7 +164,9 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
     const label = /^([A-Za-z][^:]{1,40}):$/.exec(bare);
     const bareLabel = PLATFORMS.includes(bare.toLowerCase())
       || /^(downloads?|installs?|checksums?|sha256sums|licen[cs]e|assets|what'?s new|changes|fixes)$/i.test(bare)
-    || (bare.split(' ').length <= 5 && !/[.!]$/.test(bare)
+    || (!/^([-*+]|\d+[.)])\s/.test(bare) && bare.split(' ').length <= 5 && !/[.!]$/.test(bare)
+        && bare.toLowerCase().split(' ').every(w =>
+            /^(downloads?|installs?|installation|checksums?|sha-?256(sums)?|licen[cs]e|assets|windows|android|linux|macos|mac|ios|instructions?|verification|notes?|only|for|changes|fixes|what'?s|new|updates?|guide|steps?|and)$/.test(w))
         && (SKIP_HEAD.test(bare.toLowerCase())
             || platformsIn(bare.toLowerCase()).size > 0))
       ? bare : null;
