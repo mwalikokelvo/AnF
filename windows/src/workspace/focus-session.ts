@@ -20,7 +20,11 @@ export interface FocusReceipt {
 
 export function focusReceipt(sessions: FocusSession[], now: number): FocusReceipt {
   const valid = sessions.filter(
-    (s) => Number.isFinite(s.startedAt) && (s.endedAt === null || s.endedAt >= s.startedAt),
+    (s) =>
+      Number.isFinite(s.startedAt) &&
+      s.startedAt <= now &&
+      (s.endedAt === null || (Number.isFinite(s.endedAt) && s.endedAt >= s.startedAt)) &&
+      Number.isFinite(s.interruptions),
   );
   if (valid.length === 0) {
     return {
@@ -32,14 +36,29 @@ export function focusReceipt(sessions: FocusSession[], now: number): FocusReceip
       label: 'No focus sessions recorded yet.',
     };
   }
-  let totalMs = 0;
   let longestMs = 0;
   let interruptions = 0;
+  // Union intervals so overlapping sessions never double-count time.
+  // Every end is capped at now: future time is never reported as focused.
+  const intervals = valid
+    .map((s) => [s.startedAt, Math.min(s.endedAt === null ? now : s.endedAt, now)] as const)
+    .sort((a, b) => a[0] - b[0]);
+  let totalMs = 0;
+  let curStart = intervals[0][0];
+  let curEnd = intervals[0][1];
+  for (const [start, end] of intervals.slice(1)) {
+    if (start <= curEnd) {
+      curEnd = Math.max(curEnd, end);
+    } else {
+      totalMs += curEnd - curStart;
+      curStart = start;
+      curEnd = end;
+    }
+  }
+  totalMs += curEnd - curStart;
   for (const s of valid) {
-    const end = s.endedAt === null ? now : s.endedAt;
-    const span = Math.max(0, end - s.startedAt);
-    totalMs += span;
-    longestMs = Math.max(longestMs, span);
+    const end = Math.min(s.endedAt === null ? now : s.endedAt, now);
+    longestMs = Math.max(longestMs, Math.max(0, end - s.startedAt));
     interruptions += Math.max(0, Math.floor(s.interruptions) || 0);
   }
   const focusedMinutes = Math.floor(totalMs / 60000);

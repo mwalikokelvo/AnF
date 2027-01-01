@@ -32,4 +32,25 @@ assert.strictEqual(r.focusedMinutes, 12);
 r = focusReceipt([{ startedAt: t0 + 10 * MIN, endedAt: t0, interruptions: 5 }], t0 + 20 * MIN);
 assert.strictEqual(r.empty, true);
 
+// Future end is capped at now; future start excluded
+r = focusReceipt([{ startedAt: t0, endedAt: t0 + 120 * MIN, interruptions: 0 }], t0 + 10 * MIN);
+assert.strictEqual(r.focusedMinutes, 10);
+r = focusReceipt([{ startedAt: t0 + 60 * MIN, endedAt: null, interruptions: 0 }], t0);
+assert.strictEqual(r.empty, true);
+
+// Non-finite values never reach the receipt
+r = focusReceipt([{ startedAt: t0, endedAt: Infinity, interruptions: Infinity }], t0 + 10 * MIN);
+assert.strictEqual(r.empty, true);
+
+// Overlapping sessions union, never double-count
+r = focusReceipt(
+  [
+    { startedAt: t0, endedAt: t0 + 60 * MIN, interruptions: 0 },
+    { startedAt: t0, endedAt: t0 + 60 * MIN, interruptions: 0 },
+  ],
+  t0 + 120 * MIN,
+);
+assert.strictEqual(r.focusedMinutes, 60);
+assert.strictEqual(r.sessions, 2);
+
 console.log('focus-session: all tests pass');
