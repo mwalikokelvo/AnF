@@ -90,6 +90,13 @@ export function analyzeLink(raw: string): LinkVerdict {
   const rawHost = (hygiene.text.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
     .split(/[/?#]/)[0].split('@').pop() ?? '').split(':')[0];
   const labels = rawHost.split('.').filter(Boolean);
+  // Percent-encoded Unicode hosts normalise to punycode in url.hostname
+  // while rawHost hides it — check the normalised labels too.
+  for (const label of host.split('.').filter(Boolean))
+    if (label.toLowerCase().startsWith('xn--') &&
+        !labels.some((l) => l.toLowerCase() === label.toLowerCase()))
+      reasons.push(`Punycode label "${label}" in the normalised host — ` +
+        'an internationalised name that can impersonate a Latin one.');
   for (const label of labels) {
     if (label.toLowerCase().startsWith('xn--')) {
       const decoded = decodePunycodeLabel(label);

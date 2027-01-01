@@ -153,6 +153,14 @@ export function parseCommand(spoken: string, knownVariants: string[] = []): Comm
   if (/^(english|en ingles)$/.test(heard) ||
       /\bgive me (the )?english\b/.test(heard))
     return { kind: 'audience', mode: 'english' };
+  // Exact saved translation names first: "King James Version" must not
+  // be chopped to "JAMES" by the generic pattern below.
+  const bare = heard.replace(/^(?:give me|show|switch to|use)\s+(?:the\s+)?/, '');
+  for (const v of knownVariants)
+    if (bare === v.toLowerCase() || heard === v.toLowerCase())
+      return { kind: 'variant', name: v.toUpperCase() };
+  if (/^(base|default|original)( translation| version| text)?$/.test(bare))
+    return { kind: 'variant', name: '' };
   // "give me the KJV translation" / "KJV translation" / "switch to BSB"
   const variantMatch = heard.match(
     /(?:give me|show|switch to|use)?\s*(?:the\s+)?([a-z]{2,12})\s+(?:translation|version)\b/);
@@ -161,8 +169,6 @@ export function parseCommand(spoken: string, knownVariants: string[] = []): Comm
     if (name !== 'SPANISH' && name !== 'ENGLISH')
       return { kind: 'variant', name };
   }
-  for (const v of knownVariants)
-    if (heard === v.toLowerCase()) return { kind: 'variant', name: v.toUpperCase() };
   // Reference: words plus a chapter:verse or chapter verse shape.
   if (/\d+\s*:\s*\d+/.test(heard) || /\bverse\s+\d+/.test(heard) ||
       /^(?:\d+ )?[a-z ]+\d+( \d+)?$/.test(heard))
@@ -209,6 +215,9 @@ export function applyCommand(d: DeckState, spoken: string): CommandResult {
       return { state, moved: at !== d.index, message: `Showing ${d.slides[at].reference}.` };
     }
     case 'variant': {
+      if (!cmd.name)
+        return { state: { ...d, variant: null }, moved: false,
+          message: 'Translation: base English text.' };
       const slide = currentSlide(d);
       if (!slide?.variants[cmd.name] && !known.includes(cmd.name))
         return stay(`No "${cmd.name}" translation in this deck. Nothing changed.`);
@@ -219,7 +228,9 @@ export function applyCommand(d: DeckState, spoken: string): CommandResult {
           : `Translation set to ${cmd.name}; this slide has no ${cmd.name} text, so its English shows.` };
     }
     case 'audience': {
-      const state = { ...d, audience: cmd.mode };
+      // "English" also restores the base English text (clears variant).
+      const state = { ...d, audience: cmd.mode,
+        variant: cmd.mode === 'english' ? null : d.variant };
       return { state, moved: false,
         message: `Audience screen: ${cmd.mode === 'bilingual' ? 'English + Spanish' : cmd.mode}.` };
     }

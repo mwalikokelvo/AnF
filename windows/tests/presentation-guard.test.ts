@@ -144,3 +144,34 @@ describe('hostile-review regressions', () => {
     assert.equal(addSlide(d, 'Genesis 1:9', 'x'.repeat(4000), '').error, undefined);
   });
 });
+
+describe('hostile-review regressions round 2', () => {
+  test('percent-encoded Unicode host warns like the literal spelling', () => {
+    const literal = analyzeLink('https://\u0435xample.com/login');
+    const encoded = analyzeLink('https://%D0%B5xample.com/login');
+    assert.equal(literal.level, 'warn');
+    assert.equal(encoded.level, 'warn');
+    assert.ok(encoded.reasons.some((r) => r.includes('Punycode')));
+  });
+
+  test('named translation round-trips back to base English', () => {
+    let d = deck();
+    d = applyCommand(d, 'give me the KJV translation').state;
+    assert.match(audienceText(d).lines[0], /without form/);
+    const back = applyCommand(d, 'English');
+    assert.equal(back.state.variant, null);
+    assert.equal(audienceText(back.state).lines[0], 'The earth was formless.');
+    const viaBase = applyCommand(d, 'base translation');
+    assert.equal(viaBase.state.variant, null);
+  });
+
+  test('full translation names ending in Version/Translation are selectable', () => {
+    let d = emptyDeck();
+    d = addSlide(d, 'Genesis 1:2', 'Base text.', 'Texto.', 'King James Version', 'KJV full-name text.').state;
+    const r = applyCommand(d, 'King James Version');
+    assert.equal(r.state.variant, 'KING JAMES VERSION');
+    assert.equal(audienceText(r.state).lines[0], 'KJV full-name text.');
+    assert.equal(applyCommand(d, 'give me the King James Version').state.variant,
+      'KING JAMES VERSION');
+  });
+});
