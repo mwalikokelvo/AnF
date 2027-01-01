@@ -58,6 +58,9 @@ export type UpdateCheckResult = {
   update: (onProgress?: (p: UpdateProgress) => void) => Promise<UpdateStep>;
   /** Pause the in-app download; what arrived is kept for Resume. */
   pause?: () => Promise<void>;
+  /** Cancel the in-app download when a surface can tell it from Pause;
+   *  what arrived is still kept for Resume. Falls back to pause. */
+  cancel?: () => Promise<void>;
 };
 export type UpdatePrefs = {skipped?: string; snoozedVersion?: string; snoozeUntil?: number};
 export type PrefsStorage = {getItem(key: string): string | null; setItem(key: string, value: string): void};
@@ -152,7 +155,20 @@ const NOTE_WALL = /\b(checksums?|sha-?(?:1|224|256|384|512)\w*|md5|signatures?|u
 // Instructional download/install/verify lines are walls; feature lines that
 // merely mention downloading/installing ("Download manager resumes") stay.
 const NOTE_INSTRUCTION = /^(?:please\s+)?(?:download|install|uninstall|extract|upgrade|update)\s+(?:the|it|anf|now|from|for|over|to)\b|\b(?:download|install|uninstall)\s+(?:the|it|from|for|over)\b|\brun\s+the\b|\bverify\s+(?:the\s+)?(?:checksum|download|file|signature|sha|hash)\b|\bsetup\s+wizard\b/i;
-const NOTE_SKIP_HEAD = /\b(?:downloads?|installs?|installation|uninstall|checksums?|sha-?\d+|sha|verify|assets|licen[cs]e|changelog|upgrade|requirements)\b|how to update|getting started/i;
+const NOTE_SKIP_HEAD = /\b(?:downloads?|installs?|installation|uninstall|checksums?|sha-?\d+\w*|sha|verify|assets|licen[cs]e|changelog|upgrade|requirements)\b|how to update|getting started/i;
+// A bare heading with no markdown marks ("Download instructions for
+// Windows", "For Android only", "SHA256SUMS"): heading words only, at
+// most five, never a list item or a sentence — so a short feature line
+// ("Faster sync", "- Download manager resumes") is never eaten as one.
+const NOTE_BARE_HEAD_WORD = /^(?:downloads?|installs?|installation|uninstall|checksums?|sha-?\d+\w*|sha|signatures?|licen[cs]e|copyright|assets|files?|release|instructions?|verification|verify|guide|steps?|notes?|requirements|upgrade|changelog|for|only|and|what'?s|new|changes|fixes|updates?)$/i;
+const isBareHeading = (line: string): boolean => {
+  if (/^(?:[-*•+]|\d+[.)])\s/.test(line) || /[.!]$/.test(line)) return false;
+  const words = line.split(/\s+/);
+  if (words.length > 5) return false;
+  if (!words.every(w => NOTE_BARE_HEAD_WORD.test(w) || PLATFORM_ALIASES[w.toLowerCase()])) return false;
+  return NOTE_SKIP_HEAD.test(line) || platformsIn(line).size > 0
+    || /^(?:what'?s new|changes|fixes|release notes)$/i.test(line);
+};
 
 /** What's new, brief and plain: at most 3 short bullets (<=240 chars total)
  *  for THIS platform. Release bodies are markdown walls with every
@@ -180,17 +196,19 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
     if (/^(?: {4}|\t)/.test(raw) && !/^\s*(?:[-*•]|\d+[.)])\s/.test(raw)) continue; // indented code
     if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(line)) continue; // rule / setext underline
     if (line.includes('|') && (line.startsWith('|') || /\s\|\s/.test(line))) continue; // table row
-    if (/^\[\^[^\]]+\]:/.test(line)) continue; // footnote definition
+    if (/^\[[^\]]+\]:/.test(line)) continue; // footnote / reference definition
     // Heading? ATX (space optional), setext, bold-only, or a bare label.
+    // A blockquote mark does not hide a heading from the section rules.
+    const bare = line.replace(/^(?:>\s?)+/, '');
     let head: string | null = null, level = 2;
-    const atx = /^(#{1,6})\s*(.+?)\s*#*$/.exec(line);
-    const bold = /^\*\*([^*]+)\*\*:?$/.exec(line);
-    if (atx) { level = atx[1].length; head = atx[2]; }
+    const atx = /^(#{1,6})\s*(.+?)\s*#*$/.exec(bare);
+    const bold = /^(?:\*\*|__)([^*_]+)(?:\*\*|__):?$/.exec(bare);
+    if (atx && /[A-Za-z]/.test(atx[2])) { level = atx[1].length; head = atx[2]; }
     else if (i + 1 < lines.length && /^(?:=+|-+)$/.test(lines[i + 1].trim())
-        && !/^(?:[-*•]|\d+[.)])\s/.test(line)) { level = lines[i + 1].trim().startsWith('=') ? 1 : 2; head = line; i++; }
+        && !/^(?:[-*•]|\d+[.)])\s/.test(bare)) { level = lines[i + 1].trim().startsWith('=') ? 1 : 2; head = bare; i++; }
     else if (bold && bold[1].length <= 60) head = bold[1];
-    else if (/^[A-Za-z][\w /&+'-]{0,40}:$/.test(line)) head = line;
-    else if (PLATFORM_ALIASES[line.toLowerCase()] || /^(?:download|install|what'?s new|changes|fixes)$/i.test(line)) head = line;
+    else if (/^[A-Za-z][\w /&+'-]{0,40}:$/.test(bare)) head = bare;
+    else if (isBareHeading(bare)) head = bare;
     if (head !== null) {
       const named = platformsIn(head);
       let section: string;
@@ -199,7 +217,10 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
       else if (named.size) section = 'other';
       else section = ''; // generic: inherits only from a shallower parent
       stack = stack.filter(e => e.level < level);
-      if (!section && stack.length) section = stack[stack.length - 1].section;
+      // A skipped parent (Download/Checksums/Licence) stays skipped
+      // through every deeper heading, platform-named or not.
+      if (stack.length && stack[stack.length - 1].section === 'skip') section = 'skip';
+      else if (!section && stack.length) section = stack[stack.length - 1].section;
       stack.push({level, section});
       continue;
     }
@@ -213,7 +234,7 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
       .replace(/<[^>]+>/g, '')                         // HTML tags
       .replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, m =>
         ({'&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' '}[m] ?? m))
-      .replace(/^>\s?/, '')
+      .replace(/^(?:>\s?)+/, '')
       .replace(/^(?:[-*•–]|\d+[.)])\s+/, '')           // bullet / number mark
       .replace(/^\[[ xX]\]\s+/, '')                    // task checkbox
       .replace(/(\*\*|__|~~|`)/g, '')
@@ -221,18 +242,19 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
       .replace(/\s+/g, ' ')
       .trim();
     if (!clean || NOTE_WALL.test(clean) || NOTE_INSTRUCTION.test(clean)) continue;
+    if (section === 'skip') continue; // download/checksum/licence walls never leak
     // A platform-labelled line overrides its section; unlabelled lines
-    // obey it (skip/other-platform sections never leak).
-    const labelPeek = /^([a-z]+):\s+/i.exec(clean);
+    // obey it (other-platform sections never leak).
+    const labelPeek = /^(?:for\s+)?([a-z]+)(?:\s+only)?:\s+/i.exec(clean);
     const labelPlatform = labelPeek ? canonPlatform(labelPeek[1]) : '';
-    if (!labelPlatform && (section === 'skip' || section === 'other'
+    if (!labelPlatform && (section === 'other'
         || (section && own && section !== own))) continue;
     if (/^v?\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(clean)) continue; // version-only
     if (/^[0-9a-f]{64}$/i.test(clean)) continue; // bare checksum hex
     if (/^[\d.,]+\s*(?:KB|MB|GB)$/i.test(clean)) continue;        // size-only
     // "Android: faster sync" is that platform's line; strip its label.
     let lineOwn = !!section && section === own;
-    const labelled = /^([a-z]+):\s+(.+)$/i.exec(clean);
+    const labelled = /^(?:for\s+)?([a-z]+)(?:\s+only)?:\s+(.+)$/i.exec(clean);
     if (labelled && PLATFORM_ALIASES[labelled[1].toLowerCase()]) {
       if (canonPlatform(labelled[1]) !== own) continue;
       clean = labelled[2].trim();
@@ -462,7 +484,7 @@ export function showUpdatePopup(
   cancel.addEventListener('click', () => {
     cancelling = true; cancel.disabled = true; pause.disabled = true;
     status.textContent = 'Cancelling… what arrived is kept; Resume from Check for updates.';
-    void result.pause?.();
+    void (result.cancel ?? result.pause)?.();
   });
   const skip = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Skip version'}) as HTMLButtonElement;
   let busy = false, finished = false;
@@ -480,7 +502,7 @@ export function showUpdatePopup(
     if (event.key !== 'Tab') return;
     const focusable = [...backdrop.querySelectorAll<HTMLElement>(
       'button:not([disabled]), summary, [tabindex]')]
-      .filter(el => !el.hidden && el.offsetParent !== null);
+      .filter(el => !el.hidden && el.getClientRects().length > 0); // rects, not offsetParent: fixed popup
     if (!focusable.length) return;
     const first = focusable[0], last = focusable[focusable.length - 1];
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
@@ -502,7 +524,7 @@ export function showUpdatePopup(
     if (kind === 'download') downloadInFlight = true;
     update.disabled = later.disabled = skip.disabled = true;
     pause.hidden = kind !== 'download' || !result.pause;
-    cancel.hidden = kind !== 'download' || !result.pause;
+    cancel.hidden = kind !== 'download' || !(result.cancel || result.pause);
     pause.disabled = cancel.disabled = false;
     pause.textContent = 'Pause';
     // Progress panel yields at once, indeterminate until bytes are known.
@@ -579,14 +601,14 @@ export function showUpdatePopup(
         h('h2', {text: `AnF ${offer.latest}`})),
       h('p', {class: 'update-popup-meta', text: meta}),
       whatsNew,
-      h('p', {class: 'update-popup-installover',
+      offer.downloadable === false ? null : h('p', {class: 'update-popup-installover',
         text: 'Installs over your current AnF — do not uninstall first, or your data goes with it.'}),
       status, bar, guidance, details,
       h('div', {class: 'update-popup-actions'}, update, pause, cancel, later, skip),
     ));
   document.addEventListener('keydown', onKey);
   root.append(backdrop);
-  (offer.downloadable === false ? later : update).focus();
+  later.focus(); // safe default, never Download on open
   return close;
 }
 

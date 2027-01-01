@@ -319,3 +319,60 @@ test('download yields panel: cancel/retry/details/disabled, one at a time', () =
   releaseUpdateDownload();
   assert.equal(updateDownloadInFlight(), false);
 });
+
+test("what's new bare headings and For/only labels never leak", () => {
+  // Parallel-lane fixtures, kept: hierarchy, bare/bold labels, plural
+  // download/checksum headings, SHA256SUMS never displaces a bullet.
+  const nested = ['## Android', '### Improvements', '- Android polish',
+    '## Download', '### Windows', '- Run the setup wizard',
+    '## What changed', '- SHA256SUMS', '- Faster sync'].join('\n');
+  assert.deepEqual(briefNotes(nested, 'Android'), ['Android polish', 'Faster sync']);
+  const bare = ['**Windows**', '- Windows polish', 'Android',
+    '- Android polish', '- Open the app faster'].join('\n');
+  assert.deepEqual(briefNotes(bare, 'Android'), ['Android polish', 'Open the app faster']);
+  const nested2 = ['## Downloads', '- Run the setup wizard',
+    '## Checksums', '- abc', '## SHA256SUMS', '- def',
+    '## What changed', '- Faster sync'].join('\n');
+  assert.deepEqual(briefNotes(nested2, 'Windows'), ['Faster sync'],
+    'plural download/checksum headings stay skipped');
+  // Bare multiword headings open sections; bullets are never headings.
+  const multi = ['Download instructions for Windows', '- Run setup',
+    'For Android only', '- Android polish', 'Windows download',
+    '- Windows polish', '## What changed', '- Faster sync'].join('\n');
+  assert.deepEqual(briefNotes(multi, 'Android'), ['Android polish', 'Faster sync']);
+  assert.deepEqual(briefNotes(multi, 'Windows'), ['Faster sync']);
+  assert.deepEqual(briefNotes('SHA256SUMS\n- abc\nRelease notes\n- Faster sync', 'Windows'),
+    ['Faster sync'], 'bare checksum heading skips its lines');
+  assert.deepEqual(
+    briefNotes('- Download manager resumes\n- Windows sync fix\n- Faster wake', 'Windows'),
+    ['Windows sync fix', 'Download manager resumes', 'Faster wake'],
+    'legit download bullets kept, never eaten as headings');
+  // For/only platform labels, reference definitions, quoted/bold heads.
+  const labelled = ['- For Android only: gesture polish',
+    '- Windows only: tray polish', '- Faster sync'].join('\n');
+  assert.deepEqual(briefNotes(labelled, 'Android'), ['gesture polish', 'Faster sync']);
+  assert.deepEqual(briefNotes(labelled, 'Windows'), ['tray polish', 'Faster sync']);
+  assert.deepEqual(briefNotes(
+    '- Faster sync\n[1]: https://example.com\n[guide]: https://example.com/g\n- Clearer popup',
+    'Windows'), ['Faster sync', 'Clearer popup'], 'reference definitions dropped');
+  assert.deepEqual(briefNotes(
+    '> ## Windows\n> - Tray polish\n> ## Android\n> - Gesture polish', 'Android'),
+    ['Gesture polish'], 'blockquote headings still scope sections');
+  assert.deepEqual(briefNotes('__Windows__\n- Tray polish\n__Android__\n- Gesture polish',
+    'Android'), ['Gesture polish']);
+  assert.deepEqual(briefNotes(
+    '## Download\n- Android: get the file here\n## What changed\n- Faster sync', 'Android'),
+    ['Faster sync'], 'a label never overrides a download wall');
+  // Popup safety wins: safe focus, rect-based trap, honest no-asset,
+  // distinct Cancel callback with Pause fallback.
+  const popup = readFileSync(new URL('../src/workspace/update-popup.ts', import.meta.url), 'utf8');
+  assert.match(popup, /later\.focus\(\); \/\/ safe default/, 'Later focused, never Download');
+  assert.match(popup, /getClientRects/, 'trap survives fixed positioning');
+  assert.match(popup, /downloadable === false \? null : h\('p', \{class: 'update-popup-installover'/,
+    'no install-over line when nothing can be installed');
+  assert.match(popup, /result\.cancel \?\? result\.pause/, 'Cancel wired, Pause fallback');
+  const androidMain = readFileSync(new URL('../../android/web/main.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(androidMain, /anf-update-offered/,
+    'unknown-identity marker is never burned at check time');
+  assert.match(androidMain, /signed with the same key/);
+});
