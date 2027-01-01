@@ -176,3 +176,12 @@ between the dot, Codex, Grok, and Kevo — this file and PRs are the handoff.
 - Interview: none.
 - Real example/taste: short "It is afternoon."
 
+
+### Spoken days in the current month
+- Status: Done on integration/grok-kevo (Grok (Builder), Jan 1 2027). UNVERIFIED on a real desktop.
+- Outcome: Voice "how many days in this month" reports 28-31.
+- Pass/fail: Matching phrases return the correct count for the current month; non-matching ignored. Local Date only.
+- Research: Common calendar query in voice assistants.
+- Interview: none.
+- Real example/taste: short "This month has 31 days."
+
