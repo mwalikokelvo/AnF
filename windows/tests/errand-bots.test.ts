@@ -44,7 +44,10 @@ describe('errand bots', () => {
       'We are reviewing your voucher request.', 'We have not refunded you.',
       "We didn't send free meal vouchers.", 'Refund issued? No.',
       'Refund approved? Not yet.', 'If a refund issued, it would take 5 days.',
-      'Credit issued in error and reversed.']) {
+      'Credit issued in error and reversed.', 'Have you been refunded?',
+      'Was a refund issued? Unfortunately no.', 'Refund approved pending review.',
+      'Credit issued was a mistake.', 'Voucher sent? Check spam - actually no.',
+      'Should we mark refund issued?']) {
       const e = startRefundCase('Shop', 'Missing.', 'r.jpg');
       approveRefundDraft(e); markRefundSent(e);
       assert.equal(recordRefundReply(e, reply), false, reply);
