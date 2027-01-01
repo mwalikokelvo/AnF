@@ -235,7 +235,7 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
     const detailsOpens = (line.match(/<details\b[^>]*>/gi) || []).length;
     const detailsCloses = (line.match(/<\/details\s*>/gi) || []).length;
     for (let d = 0; d < detailsOpens; d++) detailsStack.push([...stack]);
-    if (detailsCloses && !line.replace(/<[^>]+>/g, '').trim()) {
+    if (detailsCloses && /^(?:\s*<\/?details\b[^>]*>)+\s*$/i.test(line)) {
       for (let d = 0; d < detailsCloses && detailsStack.length; d++)
         stack = detailsStack.pop()!;
       continue;
@@ -273,8 +273,11 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
     const atx = /^(#{1,6})\s*(.+?)\s*#*$/.exec(rawBare);
     const htmlHead = /<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/i.exec(line);
     const summary = /<summary\b[^>]*>([\s\S]*?)<\/summary>/i.exec(line);
-    const innerText = (html: string) => html.replace(/<[^>]+>/g, '')
-      .replace(/[*_`]/g, '').replace(/[<>]/g, '').trim();
+    const innerText = (html: string) => {
+      let text = html;
+      for (let prev = ''; prev !== text;) { prev = text; text = text.replace(/<[^>]+>/g, ''); }
+      return text.replace(/[*_`<>]/g, '').trim();
+    };
     if (htmlHead && /[A-Za-z]/.test(htmlHead[2])) {
       level = Number(htmlHead[1]); head = innerText(htmlHead[2]); structural = true;
     }
@@ -329,11 +332,11 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
       .replace(/https?:\/\/\S+/g, '').replace(/\bwww\.\S+/g, '') // bare URLs
       .replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, m =>
         ({'&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' '}[m] ?? m));
-    // Comments/tags stripped to a fixpoint, stray brackets dropped:
-    // encoded or nested markup stays plain text, never HTML.
+    // Tags (comments included) stripped to a fixpoint, stray brackets
+    // dropped: encoded or nested markup stays plain text, never HTML.
     for (let prev = ''; prev !== clean;) {
       prev = clean;
-      clean = clean.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, '');
+      clean = clean.replace(/<[^>]+>/g, '');
     }
     clean = clean.replace(/[<>]/g, '').trimStart()
       .replace(/^(?:>\s?)+/, '')
