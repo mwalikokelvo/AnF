@@ -558,6 +558,20 @@ jobs:
           **Installing:** the Windows installer below is unsigned (same as 0.1.66) — SmartScreen will warn and Defender has falsely flagged earlier unsigned installers. Verify the SHA-256 in AnF-""" + version + """-SHA256SUMS.txt before running anything. Quit the app from its tray menu before updating; the installer keeps your data. Linux: AppImage (any distribution, `chmod +x` and run it), Debian/Ubuntu (`.deb`), Fedora/openSUSE (`.rpm`); check with `sha256sum -c AnF-""" + version + """-SHA256SUMS.txt --ignore-missing`.
 
           Android: needs Android 9 or newer on a 64-bit phone (arm64-v8a; x86_64 emulators also work) — Android 8 and 32-bit devices cannot install this build. Sideload the APK below — allow installs from unknown sources (or from your browser) when prompted. The offline phone brain model is not in the APK; download it once in Chat. It is signed with the same key as 0.1.66, so it updates the installed app in place. Verify its SHA-256 in AnF-""" + version + """-SHA256SUMS.txt before installing."""
+          MAX_BODY = 120000
+          if len(notes) > MAX_BODY:
+              suffix = "\n\n_(Truncated to fit GitHub's 125,000-character release body limit — see CHANGELOG.md for full notes.)_\n"
+              keep = MAX_BODY - len(suffix)
+              # Split off the installing footer so SHA-256 instructions are never lost.
+              marker = "\n\n**Installing:**"
+              if marker in notes:
+                  head, tail = notes.split(marker, 1)
+                  tail = marker + tail
+                  head_budget = max(0, keep - len(tail))
+                  head = head[:head_budget].rsplit("\n", 1)[0]
+                  notes = head + suffix + tail
+              else:
+                  notes = notes[:keep].rsplit("\n", 1)[0] + suffix
           open('../release-notes.md', 'w', encoding='utf-8').write(notes)
           PYEOF
 
