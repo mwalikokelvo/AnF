@@ -216,6 +216,10 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
       else if (named.size && own && named.has(own)) section = own;
       else if (named.size) section = 'other';
       else section = ''; // generic: inherits only from a shallower parent
+      // Plain/bold subheadings nest under the current section instead
+      // of replacing it (level 2 would evict a ## platform parent).
+      if (!section && !atx && stack.length)
+        level = stack[stack.length - 1].level + 1;
       stack = stack.filter(e => e.level < level);
       // A skipped parent (Download/Checksums/Licence) stays skipped
       // through every deeper heading, platform-named or not.
