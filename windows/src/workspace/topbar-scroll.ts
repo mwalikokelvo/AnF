@@ -4,7 +4,7 @@
 // gets the height; scrolling back up, returning near the top, moving focus
 // into the bar, switching view, or using the grab handle brings it back.
 // Slow reading scroll never hides it: hiding needs both speed and distance,
-// so a deliberate slow scroll through a document keeps search, the Kevo
+// so a deliberate slow scroll through a document keeps search, the AnF
 // pill, the project name and Quick note on screen.
 //
 // The decision is a pure reducer (unit-tested); the binder below only
@@ -146,7 +146,7 @@ export function attachTopbarScrollHide(options: {
 
   const musicOwnsLayout = () => document.body.classList.contains('music-view');
   const focusInsideBar = () => header.contains(document.activeElement);
-  // A Kevo alert in the bar ("needs you") must never sit hidden.
+  // An AnF alert in the bar ("needs you") must never sit hidden.
   const alertInBar = () => header.querySelector('[data-state="alert"]') !== null;
   const blocked = () => musicOwnsLayout() || focusInsideBar() || alertInBar();
 

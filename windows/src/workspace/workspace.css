@@ -12,7 +12,7 @@
 .response-navigation{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:12px 0;font-size:12px}.response-navigation button{font:inherit;padding:7px 10px;border-radius:8px;cursor:pointer}.response-pages pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:0}.response-navigation button:disabled{opacity:.4;cursor:default}
 .workspace-panel input[type=checkbox]{width:18px;min-width:18px;height:18px;vertical-align:middle;margin-right:8px;accent-color:#80d9bb}.workspace-panel section[aria-label="Optional web research"]{padding:18px;border:1px solid var(--line);border-radius:16px;margin:18px 0}.workspace-panel section[aria-label="Optional web research"] label{font-weight:650}
 
-/* Single 48px top bar (owner's UI pass 1): workspace switcher left; search pill and Kevo micro-pill centre; Quick note right. */
+/* Single 48px top bar (owner's UI pass 1): workspace switcher left; search pill and AnF micro-pill centre; Quick note right. */
 .workspace-header.anf-topbar{height:48px;min-height:48px;padding:0 20px;gap:16px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center}
 .anf-topbar .project-title{display:flex;align-items:center;gap:10px;min-width:0}
 .anf-topbar .project-title input{height:44px;min-height:44px;padding:4px 12px;flex:0 1 240px;min-width:120px;font-size:13px;font-weight:600}
@@ -21,12 +21,12 @@
 .topbar-search{display:flex;align-items:center;gap:28px;height:44px;min-height:44px;padding:0 6px 0 14px;border-radius:999px;border:1px solid var(--line);background:var(--input);color:var(--muted);font-size:13px;font-weight:500;min-width:260px;justify-content:space-between}
 .topbar-search kbd{font:600 11px/1 inherit;padding:4px 8px;border-radius:999px;background:var(--hover);color:var(--muted)}
 .topbar-quick{justify-self:end;height:44px;min-height:44px;padding:0 14px;border-radius:999px;font-size:13px}
-.kevo-micro-pill{display:flex;align-items:center;justify-content:center;gap:7px;height:44px;min-height:44px;min-width:44px;padding:0 12px 0 9px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--muted);font-size:12px;font-weight:600}
-.kevo-micro-dot{width:8px;height:8px;border-radius:50%;background:var(--muted);opacity:.6;transition:transform .18s ease,opacity .18s ease}
-.kevo-micro-pill:not([data-state=off]):not([data-state=sleeping]) .kevo-micro-dot{background:var(--accent);opacity:1}
-.kevo-micro-pill:is([data-state=listening],[data-state=speaking]) .kevo-micro-dot{transform:scale(1.35)}
-.kevo-micro-pill[data-state=alert]{border-color:var(--accent);color:var(--ink)}
-body:has(#panel-jarvis:not([hidden])) .kevo-micro-pill{display:none}
+.anf-micro-pill{display:flex;align-items:center;justify-content:center;gap:7px;height:44px;min-height:44px;min-width:44px;padding:0 12px 0 9px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--muted);font-size:12px;font-weight:600}
+.anf-micro-dot{width:8px;height:8px;border-radius:50%;background:var(--muted);opacity:.6;transition:transform .18s ease,opacity .18s ease}
+.anf-micro-pill:not([data-state=off]):not([data-state=sleeping]) .anf-micro-dot{background:var(--accent);opacity:1}
+.anf-micro-pill:is([data-state=listening],[data-state=speaking]) .anf-micro-dot{transform:scale(1.35)}
+.anf-micro-pill[data-state=alert]{border-color:var(--accent);color:var(--ink)}
+body:has(#panel-jarvis:not([hidden])) .anf-micro-pill{display:none}
 .visually-hidden{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* Rail section labels: shown only when the rail is open. */
 .workspace-navigation .nav-section{margin:14px 0 4px 14px;font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
@@ -38,14 +38,14 @@ body:has(#panel-jarvis:not([hidden])) .kevo-micro-pill{display:none}
 .bento-strip .row{flex-wrap:wrap;gap:6px}.bento-strip .row button{min-height:44px;padding:4px 12px;font-size:12.5px}
 .bento-strip .hint{margin:4px 0 8px;font-size:12.5px}
 @media(max-width:900px){.bento-strip{grid-template-columns:1fr}.topbar-search{min-width:0;gap:12px}.workspace-header.anf-topbar{grid-template-columns:minmax(0,1fr) auto auto}}
-@media(max-width:640px){.anf-topbar .project-title :not(input),.kevo-micro-label{display:none}
+@media(max-width:640px){.anf-topbar .project-title :not(input),.anf-micro-label{display:none}
 /* Thumb test: 48px controls no longer fit one row beside the project name;
    wrap to two rows instead of letting search overlap the name field. */
 .workspace-header.anf-topbar{height:auto;min-height:104px;padding:8px 12px;gap:8px;grid-template-columns:minmax(0,1fr) auto}
 .anf-topbar .project-title{grid-column:1/-1}
 .anf-topbar .project-title input{flex:1 1 auto;min-width:48px}
 .topbar-search{min-width:0}}
-@media (prefers-reduced-motion: reduce) { .kevo-micro-dot { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .anf-micro-dot { transition: none; } }
 
 /* Cloud backup settings panel */
 .cloud-backup-panel{margin-top:24px;padding-top:18px;border-top:1px solid var(--line)}

@@ -59,13 +59,13 @@ import {paginatedResponse} from './response-pages';
 import {createZimReader,extractZimArticleText} from './zim-reader';
 import {createJarvisCommandDesk} from './jarvis/jarvis-command-desk';
 import {fetchAirQuality,fetchWeather,type JarvisActionContext} from './jarvis/voice/jarvis-voice-agent';
-import {useFahrenheit as kevoUseFahrenheit} from './jarvis/voice/kevo-temperature-unit';
-import {createKevoToolSession,kevoTieredTools,kevoToolLadder,kevoLadderAttemptTools,needsBroaderTools,executeKevoToolCalls,executeKevoAction,getKevoSystemPrompt,getKevoMemoryPrompt,ANSWER_ONLY_NOTE,type KevoAskReply} from './jarvis/voice/kevo-actions';
-import {kevoCommands} from './kevo-commands';
-import {createKevoLog} from './jarvis/kevo-log';
-import {guardKevoSpeech,isKevoPriceAction,isLoopDataTool,kevoActionRisk,wantsKevoToolLoop} from './jarvis/voice/kevo-action-guard';
-import {runKevoToolLoop} from './jarvis/voice/kevo-tool-loop';
-import {kevoRunStatus,type KevoRunStatus} from './jarvis/kevo-run-status';
+import {useFahrenheit as anfUseFahrenheit} from './jarvis/voice/anf-temperature-unit';
+import {createAnFToolSession,anfTieredTools,anfToolLadder,anfLadderAttemptTools,needsBroaderTools,executeAnFToolCalls,executeAnFAction,getAnFSystemPrompt,getAnFMemoryPrompt,ANSWER_ONLY_NOTE,type AnFAskReply} from './jarvis/voice/anf-actions';
+import {anfCommands} from './anf-commands';
+import {createAnFLog} from './jarvis/anf-log';
+import {guardAnFSpeech,isAnFPriceAction,isLoopDataTool,anfActionRisk,wantsAnFToolLoop} from './jarvis/voice/anf-action-guard';
+import {runAnFToolLoop} from './jarvis/voice/anf-tool-loop';
+import {anfRunStatus,type AnFRunStatus} from './jarvis/anf-run-status';
 import {listFacts,rememberFact,deleteFact,clearFacts} from './jarvis/voice/jarvis-memory';
 import {
   createReminder,
@@ -77,15 +77,15 @@ import {
   scheduleDailyBriefing,
   getDailyBriefingSchedule,
   cancelDailyBriefingSchedule,
-  type KevoReminder,
+  type AnFReminder,
 } from './jarvis/voice/jarvis-schedule';
 import {createCloudBackupPanel} from './cloud-backup-panel';
 
 const workspaceStartTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
-// Run traces go to the same local Kevo log the desk writes: one run_id per
+// Run traces go to the same local AnF log the desk writes: one run_id per
 // model request, model/tool/verdict spans with timings and names only —
-// never the question, tool arguments or results. Read with scripts/kevo-traces.mjs.
-const kevoTraceLog=createKevoLog(entry=>invoke('kevo_log_append',{entry}));
+// never the question, tool arguments or results. Read with scripts/anf-traces.mjs.
+const anfTraceLog=createAnFLog(entry=>invoke('anf_log_append',{entry}));
 
 type Turn={role:'user'|'assistant';content:{text:string}[]};
 type Source={reading?:ReadingState|null;name:string;title?:string|null;authors?:string[];chapters?:string[];hash?:string|null;text:string;pages:{number:number;text:string;ocr:boolean}[];path:string|null};
@@ -360,7 +360,7 @@ const panels=new Map<string,HTMLElement>(),navigation=h('nav',{class:'workspace-
 const panelHost=h('div',{class:'panel-host'});
 const lazyRegistry=createLazyViewRegistry();
 function ensureViewBuilt(id:string){const panel=panels.get(id);if(panel&&!lazyRegistry.isBuilt(id))lazyRegistry.build(id,panel);}
-function showView(id:string){ensureViewBuilt(id);document.body.classList.toggle('music-view',id==='music');if(id==='home')void dashboard.refresh();for(const [key,panel] of panels)panel.hidden=key!==id;for(const b of navigation.querySelectorAll('button'))b.setAttribute('aria-current',b.getAttribute('data-view')===id?'page':'false');viewTitle.textContent=id==='jarvis'?'Kevo':id.charAt(0).toUpperCase()+id.slice(1);document.dispatchEvent(new Event('anf-view-changed'));}
+function showView(id:string){ensureViewBuilt(id);document.body.classList.toggle('music-view',id==='music');if(id==='home')void dashboard.refresh();for(const [key,panel] of panels)panel.hidden=key!==id;for(const b of navigation.querySelectorAll('button'))b.setAttribute('aria-current',b.getAttribute('data-view')===id?'page':'false');viewTitle.textContent=id==='jarvis'?'AnF':id.charAt(0).toUpperCase()+id.slice(1);document.dispatchEvent(new Event('anf-view-changed'));}
 document.addEventListener('anf-switch-view',(e:Event)=>{const target=(e as CustomEvent<string>).detail;if(typeof target==='string'&&panels.has(target))showView(target);});
 function section(id:string,label:string,...children:Node[]){const panel=h('section',{class:'workspace-panel',id:'panel-'+id,'aria-label':label},...children);panel.hidden=id!=='chat';panels.set(id,panel);panelHost.append(panel);const nav=h('button',{text:label,'data-view':id,'data-keep-enabled':true,'aria-current':id==='chat'?'page':'false'});nav.replaceChildren(sectionIcon(id),h('span',{text:label}));nav.addEventListener('click',()=>showView(id));navigation.append(nav);}
 function lazySection(id:string,label:string,builder:(panel:HTMLElement)=>void){const panel=h('section',{class:'workspace-panel',id:'panel-'+id,'aria-label':label});panel.hidden=id!=='chat';panels.set(id,panel);panelHost.append(panel);lazyRegistry.register(id,p=>{builder(p);foldGuidance(p);});const nav=h('button',{text:label,'data-view':id,'data-keep-enabled':true,'aria-current':id==='chat'?'page':'false'});nav.replaceChildren(sectionIcon(id),h('span',{text:label}));nav.addEventListener('click',()=>showView(id));navigation.append(nav);}
@@ -468,18 +468,18 @@ installWindowDropGuard(files=>{showView('documents');documentIntake.addFiles(fil
 section('chat','Chat',workflowButtons(()=>({sources,draft:draft.value}),(text,scope)=>{question.value=text;contextScope.value=scope;updateQuestionCount();autosave();},text=>status.textContent=text,()=>!busy),h('div',{class:'section-heading'},h('h2',{text:'Chat'}),h('p',{class:'hint',text:'Ask, explore your documents, or start a draft. This workspace runs on your computer.'})),conversation,h('div',{class:'quick-tasks'},button('Summarize PDF',a=>task(a,'Summarize the loaded document excerpts. List main points and cite sources. Say that this covers selected excerpts.',1)),button('Write a letter',a=>task(a,`Write a clear letter about: ${question.value.trim()||'my request'}. Use placeholders for unknown names or dates.`)),button('Compare documents',a=>task(a,'Compare the loaded documents. Cite evidence from each and identify gaps.',2))),followupHost,h('div',{class:'composer'},contextScope,question,questionCount,replyLength,h('p',{class:'hint',text:'Questions: up to 10,000 UTF-8 bytes. Long responses aim for 1,700 words; actual length varies. Long mode uses more memory and can take several minutes. Continue appends the next part to your draft.'}),h('div',{class:'row'},attach,button('Ask local AI',ask,'Thinking locally'),button('Continue to next part',async a=>{if(!history.length)throw Error('Start a conversation first.');question.value='Continue the previous answer with the next part. Pick up from its ending without repeating earlier material.';await ask(a,true);},'Continuing locally'),button('Export chat',async()=>{if(!history.length)throw Error('Start a conversation first.');const {serializeChatToMarkdown}=await import('./chat-export');const md=serializeChatToMarkdown(name.value||'Conversation',history,sources);const blob=new Blob([md],{type:'text/markdown;charset=utf-8'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`${(name.value.trim()||'Conversation').replace(/[\\/:*?"<>|]/g,'_')}-notes.md`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);status.textContent='Exported conversation as Markdown note.';}))),h('p',{class:'hint',text:'Ctrl+Enter to send · Sources and citations appear below each answer.'}),evidenceList);
 let nativeMusic:Awaited<ReturnType<typeof attachDesktopSpotube>>;
 let audioStudio:ReturnType<typeof createAudioStudio>;
-/** A Kevo switch that is on unless turned off. The choice holds for this session even when storage fails. */
-function kevoSwitch(key:string){
+/** A AnF switch that is on unless turned off. The choice holds for this session even when storage fails. */
+function anfSwitch(key:string){
  let memory:boolean|null=null;
  return {
   get:()=>{if(memory!==null)return memory;try{return localStorage.getItem(key)!=='0';}catch{return true;}},
   set:(on:boolean)=>{memory=on;try{localStorage.setItem(key,on?'1':'0');}catch{/* Holds for this session. */}},
  };
 }
-const kevoWeather=kevoSwitch('anf-kevo-weather-on'),kevoOnline=kevoSwitch('anf-kevo-online-on');
+const anfWeather=anfSwitch('anf-anf-weather-on'),anfOnline=anfSwitch('anf-anf-online-on');
 const musicHub=createMusicHub({notify:(message:string)=>{status.textContent=message;},beforePlay:async()=>{audioStudio?.stop();audioStudio?.hideDock();await nativeMusic?.suspend();await invoke('music_pause');}});
 
-let kevoTurn=0;
+let anfTurn=0;
 const jarvisActionContext: JarvisActionContext = {
     switchView:view=>showView(view),
     pauseMusic:()=>{musicHub.suspend();audioStudio?.stop();void nativeMusic?.suspend();void invoke('music_pause');},
@@ -495,19 +495,19 @@ const jarvisActionContext: JarvisActionContext = {
     getMusicMuted:()=>musicHub.isMuted(),
     // Weather (Open-Meteo, sent the city) and online lookups (Wikipedia, dictionary, currency rates and the rest) are on
     // by default, the owner's choice of 22 Nov 2026. "turn off weather" / "turn off online lookups" stores '0' and stops them.
-    weatherEnabled:kevoWeather.get,
-    setWeatherEnabled:kevoWeather.set,
-    useFahrenheit:()=>kevoUseFahrenheit(navigator.language),
-    onlineLookupsEnabled:kevoOnline.get,
-    setOnlineLookupsEnabled:kevoOnline.set,
+    weatherEnabled:anfWeather.get,
+    setWeatherEnabled:anfWeather.set,
+    useFahrenheit:()=>anfUseFahrenheit(navigator.language),
+    onlineLookupsEnabled:anfOnline.get,
+    setOnlineLookupsEnabled:anfOnline.set,
     // Weather from Open-Meteo, only when asked. No place named: the last place asked about, kept on this device.
     getWeather:async (place,day)=>{
      const key='anf-kevo-weather-place';
      let saved:string|null=null;try{saved=localStorage.getItem(key);}catch{/* No saved place. */}
      const where=place?.trim()||saved;
      if(!where)return null;
-     const summary=await fetchWeather(where,{fahrenheit:kevoUseFahrenheit(navigator.language),day});
-     try{localStorage.setItem(key,where);}catch{/* Next time Kevo asks again. */}
+     const summary=await fetchWeather(where,{fahrenheit:anfUseFahrenheit(navigator.language),day});
+     try{localStorage.setItem(key,where);}catch{/* Next time AnF asks again. */}
      return summary;
     },
     // Air quality from Open-Meteo, only when asked. Same last place as weather, kept on this device.
@@ -517,7 +517,7 @@ const jarvisActionContext: JarvisActionContext = {
      const where=place?.trim()||saved;
      if(!where)return null;
      const summary=await fetchAirQuality(where);
-     try{localStorage.setItem(key,where);}catch{/* Next time Kevo asks again. */}
+     try{localStorage.setItem(key,where);}catch{/* Next time AnF asks again. */}
      return summary;
     },
     searchMusic:async (query:string)=>{
@@ -584,10 +584,10 @@ const jarvisActionContext: JarvisActionContext = {
       showView('home');
       quickNote.open();
     },
-    saveQuickNote:async text=>captureDaily(`\n\n[Kevo Note] ${text}`),
-    // "in my packing note, add sunscreen after towels": saved only when one note and one line match (kevo-note-insert.ts).
+    saveQuickNote:async text=>captureDaily(`\n\n[AnF Note] ${text}`),
+    // "in my packing note, add sunscreen after towels": saved only when one note and one line match (anf-note-insert.ts).
     insertInNote:async req=>{
-      const {matchNotes,insertAfterLine}=await import('./jarvis/voice/kevo-note-insert');
+      const {matchNotes,insertAfterLine}=await import('./jarvis/voice/anf-note-insert');
       await saveProject();
       const entries=await invoke<Entry[]>('workspace_list_projects',{query:''});
       const hits=matchNotes(entries.map(e=>e.name),req.note);
@@ -604,23 +604,23 @@ const jarvisActionContext: JarvisActionContext = {
       return {kind:'inserted',note:p.name,text:req.text,anchor:req.anchor};
     },
     openApp:name=>invoke<string>('open_installed_app',{name}),
-    // Kevo's own short, streamed answer: no document instructions or project memory, and its own cancel,
+    // AnF's own short, streamed answer: no document instructions or project memory, and its own cancel,
     // so it is quick and never interrupts (or is interrupted by) work in the other views.
     askAI:async(query,options)=>{
-      const id=++kevoTurn;
+      const id=++anfTurn;
       const runId=`run-${Date.now().toString(36)}-${id}`;
       // The voice agent's spoken yes/no travels with the request: the desk
       // copies context fields, so this context never sees the agent's own
       // door, and without these a model-chosen clear would only be refused.
       const actionContext:JarvisActionContext={...jarvisActionContext,requestApproval:options?.requestApproval,pendingApproval:options?.pendingApproval,recordUndo:options?.recordUndo};
-      const trace=(span:string,fields:Record<string,unknown>={})=>kevoTraceLog('trace',{run_id:runId,span,...fields});
+      const trace=(span:string,fields:Record<string,unknown>={})=>anfTraceLog('trace',{run_id:runId,span,...fields});
       // HUD live status: the same facts the traces record, pushed as they
       // happen (no new logging, no extra calls). The model name is the
       // select's own label for the profile really being sent.
       const hudModel=()=>model.selectedOptions[0]?.textContent?.split('·')[0].trim()||model.value;
       // Counted on the shared run: a retry or compound subrequest adds up.
-      const hudThinking=(extra:Partial<KevoRunStatus>={})=>{if(id===kevoTurn)kevoRunStatus.modelCalled({phase:'thinking',model:hudModel(),...extra});};
-      const hudTool=(tool:string)=>{if(id===kevoTurn)kevoRunStatus.update({phase:'tool',tool});};
+      const hudThinking=(extra:Partial<AnFRunStatus>={})=>{if(id===anfTurn)anfRunStatus.modelCalled({phase:'thinking',model:hudModel(),...extra});};
+      const hudTool=(tool:string)=>{if(id===anfTurn)anfRunStatus.update({phase:'tool',tool});};
       // Parts are buffered per attempt and flushed only for the accepted
       // attempt, so a discarded "I can't" is never spoken before a retry.
       // Everything actually sent is remembered: the desk speaks only the
@@ -630,12 +630,12 @@ const jarvisActionContext: JarvisActionContext = {
       const sent:string[]=[];
       const send=(part:string)=>{sent.push(part);options?.onPart?.(part);};
       let streaming=false;
-      const off=await listen<{id:number;text:string}>('kevo-reply-part',e=>{
+      const off=await listen<{id:number;text:string}>('anf-reply-part',e=>{
         if(e.payload.id!==id)return;
         if(streaming)send(e.payload.text);else parts.push(e.payload.text);
       });
       try{
-        // Two-tier disclosure first (kevoTieredTools): a clearly
+        // Two-tier disclosure first (anfTieredTools): a clearly
         // conversational/reasoning turn sends the identical core-only block
         // (no new schema prefill, prefix stays cached); an action turn sends
         // the pruned narrow set (~800 tokens, not the full ~7,800) folded
@@ -649,30 +649,30 @@ const jarvisActionContext: JarvisActionContext = {
         // instead of guessing; a conversation turn never does -- that was
         // the slowest path of all (32 schemas for a question needing
         // none). The ladder and each attempt's block come from the shared
-        // kevoToolLadder/kevoLadderAttemptTools helpers (also used by the
+        // anfToolLadder/anfLadderAttemptTools helpers (also used by the
         // perf harness): attempt 0 reuses the tiered first block only
         // when the ladder starts narrow, never for a broad start.
-        let res:KevoAskReply|string='';
+        let res:AnFAskReply|string='';
         const history=options?.history??[];
-        const first=await kevoPrompt(query,history);
+        const first=await anfPrompt(query,history);
         let accepted=first;
-        const limits=kevoToolLadder(first,options?.answerOnly);
+        const limits=anfToolLadder(first,options?.answerOnly);
         for(let attempt=0;attempt<limits.length;attempt++){
-          if(id!==kevoTurn){trace('verdict',{verdict:'abandoned'});return {text:'',actionName:'abandoned'};}
+          if(id!==anfTurn){trace('verdict',{verdict:'abandoned'});return {text:'',actionName:'abandoned'};}
           parts=[];
-          const attemptTools=kevoLadderAttemptTools(kevoToolSession,query,history,first,limits,attempt);
+          const attemptTools=anfLadderAttemptTools(anfToolSession,query,history,first,limits,attempt);
           const prompt={...first,tools:attemptTools.tools,names:attemptTools.names,topScore:attemptTools.topScore,tier:attemptTools.tier};
           // Last attempt (or answer-only) cannot retry, so stream it live —
           // unless a price lookup is on offer. Model words spoken beside a
           // price were never boundary-checked ("good time to sell" could
           // land right before the number), so they are held until the calls
           // are known and dropped if a price ran: deterministic speech only.
-          streaming=attempt===limits.length-1&&!prompt.tools.some(t=>isKevoPriceAction(t.function.name));
-          if(id!==kevoTurn){trace('verdict',{verdict:'abandoned'});return {text:'',actionName:'abandoned'};}
+          streaming=attempt===limits.length-1&&!prompt.tools.some(t=>isAnFPriceAction(t.function.name));
+          if(id!==anfTurn){trace('verdict',{verdict:'abandoned'});return {text:'',actionName:'abandoned'};}
           accepted=prompt;
           const modelStarted=Date.now();
           hudThinking({attempt:attempt+1,attempts:limits.length,round:undefined,maxRounds:undefined});
-          res = await invoke<KevoAskReply | string>('kevo_ask',{
+          res = await invoke<AnFAskReply | string>('anf_ask',{
             id,
             query:options?.answerOnly?query+ANSWER_ONLY_NOTE:query,
             history:options?.history??[],
@@ -682,11 +682,11 @@ const jarvisActionContext: JarvisActionContext = {
           trace('model',{attempt,tools:prompt.tools.length,ms:Date.now()-modelStarted,tool_calls:typeof res==='string'?0:(res.tool_calls?.length??0)});
           if(typeof res==='string'||options?.answerOnly||!needsBroaderTools(res))break;
         }
-        if(id!==kevoTurn){trace('verdict',{verdict:'abandoned'});return {text:'',actionName:'abandoned'};}
+        if(id!==anfTurn){trace('verdict',{verdict:'abandoned'});return {text:'',actionName:'abandoned'};}
         // A price call nobody offered never runs: its model words may
         // already have streamed, so no deterministic price may follow them.
-        if(typeof res!=='string'&&res.tool_calls)res.tool_calls=res.tool_calls.filter(c=>!isKevoPriceAction(c.name)||accepted.tools.some(t=>t.function.name===c.name));
-        const priceCall=typeof res!=='string'&&!options?.answerOnly&&!!res.tool_calls?.some(c=>isKevoPriceAction(c.name));
+        if(typeof res!=='string'&&res.tool_calls)res.tool_calls=res.tool_calls.filter(c=>!isAnFPriceAction(c.name)||accepted.tools.some(t=>t.function.name===c.name));
+        const priceCall=typeof res!=='string'&&!options?.answerOnly&&!!res.tool_calls?.some(c=>isAnFPriceAction(c.name));
         if(!priceCall)for(const part of parts)send(part);
         parts=[];
         if (typeof res === 'string'){trace('verdict',{verdict:'answered'});return res;}
@@ -694,18 +694,18 @@ const jarvisActionContext: JarvisActionContext = {
           // The bounded tool-result loop, only where it earns its extra
           // local-model calls: the words ask for synthesis and every first
           // call is a data tool. Commands and plain lookups keep the
-          // speak-and-stop path below and pay nothing (kevo-tool-loop.ts).
-          if(wantsKevoToolLoop(query)&&res.tool_calls.every(c=>isLoopDataTool(c.name))){
+          // speak-and-stop path below and pay nothing (anf-tool-loop.ts).
+          if(wantsAnFToolLoop(query)&&res.tool_calls.every(c=>isLoopDataTool(c.name))){
             streaming=false;
-            const loop=await runKevoToolLoop({
+            const loop=await runAnFToolLoop({
               firstCalls:res.tool_calls,
-              onRound:(round,maxRounds)=>{if(id===kevoTurn)kevoRunStatus.update({round,maxRounds});},
-              isCancelled:()=>id!==kevoTurn,
+              onRound:(round,maxRounds)=>{if(id===anfTurn)anfRunStatus.update({round,maxRounds});},
+              isCancelled:()=>id!==anfTurn,
               execute:async call=>{
                 hudTool(call.name);
                 const t=Date.now();
-                const r=await executeKevoAction(call.name,call.arguments,actionContext);
-                trace('tool',{tool:call.name,risk:kevoActionRisk(call.name),status:r.status,verified:r.verified,ms:Date.now()-t});
+                const r=await executeAnFAction(call.name,call.arguments,actionContext);
+                trace('tool',{tool:call.name,risk:anfActionRisk(call.name),status:r.status,verified:r.verified,ms:Date.now()-t});
                 return r;
               },
               ask:async({toolData,toolsOff,step})=>{
@@ -716,7 +716,7 @@ const jarvisActionContext: JarvisActionContext = {
                 const tools=toolsOff||dataTools.length===0?undefined:dataTools;
                 const t=Date.now();
                 hudThinking();
-                const reply=await invoke<KevoAskReply|string>('kevo_ask',{
+                const reply=await invoke<AnFAskReply|string>('anf_ask',{
                   id,query,history:options?.history??[],model:model.value,
                   tools,system:accepted.system,memory:accepted.memory,toolData,
                 });
@@ -726,8 +726,8 @@ const jarvisActionContext: JarvisActionContext = {
               },
             });
             trace('verdict',{verdict:loop.verdict,rounds:loop.rounds,model_calls:loop.modelCalls,tools:loop.toolNames,unresolved:loop.unresolved});
-            if(loop.verdict==='cancelled'||id!==kevoTurn)return {text:'',actionName:'abandoned'};
-            const loopText=guardKevoSpeech('ai_conversation',loop.text);
+            if(loop.verdict==='cancelled'||id!==anfTurn)return {text:'',actionName:'abandoned'};
+            const loopText=guardAnFSpeech('ai_conversation',loop.text);
             if(loopText)send(loopText);
             return {
               text:sent.join(' ').trim()||loopText,
@@ -738,7 +738,7 @@ const jarvisActionContext: JarvisActionContext = {
             };
           }
           hudTool(res.tool_calls.map(c=>c.name).join(' + '));
-          const executed = await executeKevoToolCalls(res.tool_calls, actionContext, send, span=>trace('tool',span));
+          const executed = await executeAnFToolCalls(res.tool_calls, actionContext, send, span=>trace('tool',span));
           trace('verdict',{verdict:'action',tools:res.tool_calls.map(c=>c.name),status:executed.status});
           const fullText = priceCall ? executed.speechReply : [res.text, executed.speechReply].filter(Boolean).join(' ').trim();
           return {
@@ -755,7 +755,7 @@ const jarvisActionContext: JarvisActionContext = {
       }
       finally{off();}
     },
-    cancelAI:()=>{kevoTurn++;void invoke('kevo_cancel');},
+    cancelAI:()=>{anfTurn++;void invoke('anf_cancel');},
     rememberFact:async(fact,category)=>rememberFact(fact,category),
     listFacts:async query=>listFacts(query),
     deleteFact:async id=>deleteFact(id),
@@ -794,7 +794,7 @@ const jarvisActionContext: JarvisActionContext = {
     getDailyBriefingSchedule:async()=>getDailyBriefingSchedule(),
     cancelDailyBriefing:async()=>cancelDailyBriefingSchedule(),
     getActiveModel: () => workingEngineProfile==='balanced'?'Qwen3.5 4B · always-on brain (2.9 GB)':'DeepSeek V4 Pro · Qwen3.5 9B Uncensored (5.8 GB)',
-    setFloatBadge: (badge: string) => { void invoke('kevo_hud_set_badge', { badge }).catch(() => {}); },
+    setFloatBadge: (badge: string) => { void invoke('anf_hud_set_badge', { badge }).catch(() => {}); },
     searchWeb:async query=>{await invoke('open_url',{url:'https://www.google.com/search?q='+encodeURIComponent(query)});},
     openUrl:async url=>{await invoke('open_url',{url});}
 };
@@ -803,24 +803,24 @@ function getJarvisCommandDesk():ReturnType<typeof createJarvisCommandDesk>{
   if(!jarvisDesk){
     jarvisDesk=createJarvisCommandDesk({
       onNotify:msg=>{status.textContent=msg;},
-      // Kevo's log: a file in AnF's data folder on this PC, never sent anywhere.
-      log:{append:entry=>invoke('kevo_log_append',{entry}),save:()=>invoke<string>('kevo_log_save'),openFolder:()=>invoke('kevo_log_open_folder')},
+      // AnF's log: a file in AnF's data folder on this PC, never sent anywhere.
+      log:{append:entry=>invoke('anf_log_append',{entry}),save:()=>invoke<string>('anf_log_save'),openFolder:()=>invoke('anf_log_open_folder')},
       voiceActionContext:jarvisActionContext,
       activeModel: () => workingEngineProfile==='balanced'?'Qwen3.5 4B · always-on brain (2.9 GB)':'DeepSeek V4 Pro · Qwen3.5 9B Uncensored (5.8 GB)',
     });
     jarvisDesk.listener.addStateListener((listening:boolean)=>{
       // Keep-alive lives only while listening (AGENTS.md rule 4: push,
       // not polling): start it on the listening event, clear it on stop.
-      if(listening){warmKevoModel();startKeepAlive();}
+      if(listening){warmAnFModel();startKeepAlive();}
       else stopKeepAlive();
     });
     if(jarvisDesk.listener.getListeningState()){
-      warmKevoModel();
+      warmAnFModel();
     }
   }
   return jarvisDesk;
 }
-void listen<KevoReminder>('kevo://reminder-triggered', async (event) => {
+void listen<AnFReminder>('anf://reminder-triggered', async (event) => {
   const rem = event.payload;
   if (rem && rem.message && rem.message.toLowerCase().includes('briefing')) {
     const summary = jarvisActionContext.getBriefing ? await jarvisActionContext.getBriefing() : 'Daily briefing ready, sir.';
@@ -829,13 +829,13 @@ void listen<KevoReminder>('kevo://reminder-triggered', async (event) => {
     status.textContent = `Reminder: ${rem.message}`;
   }
 });
-void listen<{ title: string; message: string }>('kevo://reminder-alert', (event) => {
+void listen<{ title: string; message: string }>('anf://reminder-alert', (event) => {
   const alert = event.payload;
   if (alert && alert.message) {
     status.textContent = `${alert.title || 'Reminder'}: ${alert.message}`;
   }
 });
-lazySection('jarvis','Kevo',panel=>{panel.append(getJarvisCommandDesk().root);});
+lazySection('jarvis','AnF',panel=>{panel.append(getJarvisCommandDesk().root);});
 section('documents','Documents',h('h2',{text:'Your source material'}),h('p',{class:'hint',text:'Drop or add books (PDF, MOBI, AZW3, PRC, EPUB, FB2, CBZ, DjVu), documents (DOCX, ODT, HTML, Markdown, TXT, RTF), ZIP archives of documents, audio (M4B, MP3, M4A, OGG, OPUS, WAV, FLAC) and images (JPG, PNG, WebP). Up to four sources, read locally — nothing is uploaded. DRM-protected books are refused honestly. PDFs support 600 pages, 50 MB per file (200 MB audio), and 2 MB of extracted text. Answers use selected excerpts; scanned text may contain OCR errors. DjVu reads only a plain text layer — compressed-text DjVu gets a metadata-only receipt.'}),documentIntake.root,file,webResearch,h('div',{class:'row'},url,button('Read webpage',async active=>{await addWebSource(url.value,active);})),opds.root,libraryControls(sourceList),sourceList);
 section('writing','Writing',h('h2',{text:'Writing'}),title,writing.root,h('div',{class:'row'},button('Improve clarity and flow',a=>task(a,'Edit the current draft for clarity and natural flow. Preserve facts, meaning, and the writer’s voice.')),button('Review writing style',a=>task(a,'Review the current draft. Identify vague, repetitive, impersonal, or unsupported language. Suggest specific improvements.'))),h('p',{class:'hint',text:'For long drafts, select a section of up to about 500 words. Suggestions never replace your draft until you accept them.'}),h('div',{class:'export-tools'},exportFormat,button('Export writing',async()=>{if(!draft.value.trim()){status.textContent='Write or generate text first.';return;}if(exportFormat.value==='pdf'){printDraftPdf();return;}if(exportFormat.value==='article-html'){const {parseFrontmatter,exportArticleHtml}=await import('./article-publishing');const {metadata,body}=parseFrontmatter(draft.value);if(!metadata.title||metadata.title==='Untitled Draft')metadata.title=title.value||'Untitled Draft';const html=exportArticleHtml({id:projectId||'draft',metadata,markdown:body,updatedAt:Date.now()});status.textContent=`Saved: ${await invoke<string>('workspace_save',{title:(metadata.title||title.value)+'-article',text:html,format:'html'})}`;return;}if(exportFormat.value==='article-rss'){const {parseFrontmatter,exportArticleRss}=await import('./article-publishing');const {metadata,body}=parseFrontmatter(draft.value);if(!metadata.title||metadata.title==='Untitled Draft')metadata.title=title.value||'Untitled Draft';const rss=exportArticleRss({title:name.value||'My Publication',link:'https://localhost/publications',description:'Published from AnF Workspace',author:metadata.author},[{id:projectId||'draft',metadata,markdown:body,updatedAt:Date.now()}]);status.textContent=`Saved: ${await invoke<string>('workspace_save',{title:(name.value||'publication')+'-feed',text:rss,format:'xml'})}`;return;}status.textContent=`Saved: ${await invoke<string>('workspace_save',{title:title.value,text:draft.value,format:exportFormat.value})}`;}),button('Open saved documents',async()=>{await invoke('workspace_launch',{app:'documents'});})),h('details',{},h('summary',{text:'Read this draft aloud'}),speechVoice,button('Read aloud',async()=>readAloud()),button('Stop reading',async()=>stopReading())));
 function getAudioStudio():ReturnType<typeof createAudioStudio>{
@@ -849,53 +849,53 @@ lazySection('workflow','Workflow Path',panel=>{panel.append(createWorkflowPathPa
 section('music','Music Hub',musicHub.root);
 lazySection('audio','Audio Studio',panel=>{panel.append(getAudioStudio().root);});
 
-// Kevo micro-pill in the top bar. It shows only what Rust's `kevo://state` event says (AGENTS.md rule 4:
-// no polling); clicking turns Kevo's microphone on or off, as on the Kevo view.
-const kevoPillLabel=h('span',{class:'kevo-micro-label',text:'Kevo'});
-const kevoPill=h('button',{type:'button',class:'kevo-micro-pill','data-state':'off','aria-label':'Kevo: turn the microphone on or off',title:'Kevo: click to turn the microphone on or off, then say "Kevo"'},h('span',{class:'kevo-micro-dot','aria-hidden':'true'}),kevoPillLabel) as HTMLButtonElement;
-const kevoPillText:Record<string,string>={off:'Kevo',sleeping:'Kevo',idle:'Kevo · ready',listening:'Listening…',thinking:'Thinking…',speaking:'Speaking…',alert:'Kevo · needs you'};
-void listen<{state:string}>('kevo://state',event=>{const state=event.payload?.state;if(!state||!(state in kevoPillText))return;kevoPill.dataset.state=state;kevoPillLabel.textContent=kevoPillText[state];}).catch(()=>{});
+// AnF micro-pill in the top bar. It shows only what Rust's `anf://state` event says (AGENTS.md rule 4:
+// no polling); clicking turns AnF's microphone on or off, as on the AnF view.
+const anfPillLabel=h('span',{class:'anf-micro-label',text:'AnF'});
+const anfPill=h('button',{type:'button',class:'anf-micro-pill','data-state':'off','aria-label':'AnF: turn the microphone on or off',title:'AnF: click to turn the microphone on or off, then say "AnF"'},h('span',{class:'anf-micro-dot','aria-hidden':'true'}),anfPillLabel) as HTMLButtonElement;
+const anfPillText:Record<string,string>={off:'AnF',sleeping:'AnF',idle:'AnF · ready',listening:'Listening…',thinking:'Thinking…',speaking:'Speaking…',alert:'AnF · needs you'};
+void listen<{state:string}>('anf://state',event=>{const state=event.payload?.state;if(!state||!(state in anfPillText))return;anfPill.dataset.state=state;anfPillLabel.textContent=anfPillText[state];}).catch(()=>{});
 
-// Kevo's fixed instructions come first and never change, so llama-server keeps them in its prompt
+// AnF's fixed instructions come first and never change, so llama-server keeps them in its prompt
 // cache; remembered facts follow in their own message. Tools are disclosed in two tiers
-// (kevoTieredTools): conversation turns send one identical core-only block, so no schema is
+// (anfTieredTools): conversation turns send one identical core-only block, so no schema is
 // disclosed and the prefix stays cached; action turns send the per-query pruned narrow set (the
 // full list measured ~7,800 tokens and made routine calls take minutes on an 8 GB laptop) folded
 // into an append-only session block, so already-disclosed schemas keep their prompt positions
 // instead of re-prefilling whenever the per-query set changes. The warm-up below (empty query)
 // warms the core block every conversation turn sends. Broad/full retries bypass both tiers.
-const kevoToolSession=createKevoToolSession();
-async function kevoPrompt(query='',history:{role:string;text:string}[]=[]){
+const anfToolSession=createAnFToolSession();
+async function anfPrompt(query='',history:{role:string;text:string}[]=[]){
  const facts=await listFacts().catch(()=>[]);
  // First-attempt block only; retry rungs (narrow session superset after
  // a conversation-tier refusal, broad, full) come from
- // kevoLadderAttemptTools in askAI. System/memory are identical on
+ // anfLadderAttemptTools in askAI. System/memory are identical on
  // every rung, so they are built once here.
- const selection=kevoTieredTools(kevoToolSession,query,history);
- return {tools:selection.tools,names:selection.names,rankedNames:selection.rankedNames,pruned:selection.pruned,topScore:selection.topScore,tier:selection.tier,system:getKevoSystemPrompt(undefined,{compact:true}),memory:getKevoMemoryPrompt(facts)||undefined};
+ const selection=anfTieredTools(anfToolSession,query,history);
+ return {tools:selection.tools,names:selection.names,rankedNames:selection.rankedNames,pruned:selection.pruned,topScore:selection.topScore,tier:selection.tier,system:getAnFSystemPrompt(undefined,{compact:true}),memory:getAnFMemoryPrompt(facts)||undefined};
 }
 
 // Loads the model and reads the prompt once, so the first question only reads itself (48 s less in CI).
 // One warm at a time: a slow warm must not stack the next one behind it
 // (Rust also skips warming while an answer is in flight).
 let warmInFlight=false;
-function warmKevoModel(){
+function warmAnFModel(){
  if(warmInFlight)return;
  warmInFlight=true;
- void (async()=>{try{const p=await kevoPrompt();await invoke('kevo_preload_model',{model:model.value,tools:p.tools,system:p.system,memory:p.memory});}catch{}finally{warmInFlight=false;}})();
+ void (async()=>{try{const p=await anfPrompt();await invoke('anf_preload_model',{model:model.value,tools:p.tools,system:p.system,memory:p.memory});}catch{}finally{warmInFlight=false;}})();
 }
 // Keep-alive: while listening, re-touch the brain every 4 minutes so its
 // pages and prompt cache stay resident instead of paging out between asks.
 // Started/cleared by the listener's state events above, never left running.
 let keepAliveTimer:ReturnType<typeof setInterval>|undefined;
-function startKeepAlive(){keepAliveTimer??=setInterval(warmKevoModel,240000);}
+function startKeepAlive(){keepAliveTimer??=setInterval(warmAnFModel,240000);}
 function stopKeepAlive(){if(keepAliveTimer!==undefined){clearInterval(keepAliveTimer);keepAliveTimer=undefined;}}
 
-kevoPill.addEventListener('click',()=>{
+anfPill.addEventListener('click',()=>{
  const desk=getJarvisCommandDesk();
  if(desk.listener.getListeningState()){
   desk.listener.stop();
-  desk.speaker.stop(); // as on the Kevo view: microphone off also stops Kevo talking
+  desk.speaker.stop(); // as on the AnF view: microphone off also stops AnF talking
  }else{
   desk.listener.start();
  }
@@ -1121,7 +1121,7 @@ const studio=createStudio({list:()=>invoke<Entry[]>('workspace_list_projects',{q
  {label:'Swarm review',run:open('anf-open-swarm')},
  {label:'Security challenge',run:open('anf-open-security')},
  {label:'Community support',run:open('anf-open-chatwoot')},
-  ...kevoCommands(jarvisActionContext).map((c)=>({label:c.label,run:c.run}))];},
+  ...anfCommands(jarvisActionContext).map((c)=>({label:c.label,run:c.run}))];},
  health:()=>linkNotice.textContent+'\n'+saved.textContent+'\nStored projects and backups are not encrypted at rest.\nModel readiness: run Check installation in Settings.'});root.append(studio.root);void restoreTheme();
 const searchPill=h('button',{type:'button',class:'topbar-search','aria-label':'Search and commands (Ctrl+K)',onclick:()=>void studio.open()},h('span',{text:'Search…'}),h('kbd',{text:'Ctrl+K'}));
 const quickNoteButton=h('button',{type:'button',class:'primary topbar-quick',text:'+ Quick note',onclick:()=>quickNote.open()});
@@ -1140,7 +1140,7 @@ const talkSetup=createTalkSetup({checkBrain:async()=>{const d=await invoke<{runt
 const homePanel=panels.get('home');
 if(!homePanel)throw new Error('Talk setup: home panel missing — card not placed');
 homePanel.prepend(talkSetup.root);
-const topbar=h('header',{class:'workspace-header anf-topbar'},viewTitle,h('div',{class:'project-title'},name,saved),h('div',{class:'topbar-center'},searchPill,kevoPill),quickNoteButton);
+const topbar=h('header',{class:'workspace-header anf-topbar'},viewTitle,h('div',{class:'project-title'},name,saved),h('div',{class:'topbar-center'},searchPill,anfPill),quickNoteButton);
 main.replaceChildren(topbar,firstRunSetup.root,panelHost,h('footer',{class:'activity-bar'},h('div',{},status,progress,saveAlert.root,replyDraft.bar),cancel));
 // Fast scroll down tucks the top bar away; scroll up, focus, a view
 // switch, or the grab handle brings it back. See topbar-scroll.ts.
@@ -1153,7 +1153,7 @@ window.addEventListener('keydown',e=>{const event=e as KeyboardEvent;if((event.c
 
 foldGuidance(panelHost);showView('home');
 void restoreTheme().then(()=>restoreFont()); // marketplace theme + font compose; font last
-startDesktopUpdatePopup(root); // launch + 6-hourly check; silent offline, never blocks use
+startDesktopUpdatePopup(root); // launch + close + 6-hourly check; silent offline, never blocks use
 startStuckSignal(root); // on-device stuck counters; asks once, never sends anything
 renderSources();setBusy(true);cancel.disabled=true;
 const startupDuration = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - workspaceStartTime;
@@ -1165,7 +1165,7 @@ try {
 console.log(`[anf-perf] Workspace initial synchronous bootstrap: ${startupDuration.toFixed(2)}ms`);
 (window as unknown as {__anfLazyRegistry?:typeof lazyRegistry;__anfStartupTime?:number}).__anfLazyRegistry = lazyRegistry;
 (window as unknown as {__anfLazyRegistry?:typeof lazyRegistry;__anfStartupTime?:number}).__anfStartupTime = startupDuration;
-async function diagnostics(){try{if(!linkAddress.value)linkAddress.value=await invoke<string>('link_address')||'';if(await invoke<boolean>('link_status'))linkNotice.textContent='Sharing is currently on. Stop sharing to revoke the existing code, or start again to display a new pairing code.';}catch{}const d=await invoke<{runtime:boolean;model:boolean;ocr:boolean;totalRam:number;freeRam:number;diskFree?:number;vulkan?:boolean;engine?:EngineResidency;documents:string;log:string;version:string}>('workspace_diagnostics');if(!folder.value)folder.value=d.documents;diagnosticDetails.textContent=`AnF ${d.version} · Runtime ${d.runtime?'ready':'missing'} · Model ${d.model?'ready':'not downloaded'} · OCR ${d.ocr?'ready':'missing'}${d.totalRam?` · ${(d.totalRam/1073741824).toFixed(1)} GB RAM`:''}${d.freeRam?` (${(d.freeRam/1073741824).toFixed(1)} GB free)`:''}${d.diskFree?` · ${(d.diskFree/1073741824).toFixed(1)} GB disk free`:''} · ${engineResidencyNote(d.engine,d.freeRam)}\nStartup log: ${d.log}`;status.textContent=!d.runtime?'Some offline files are missing. Open Settings → Check installation for details.':d.model?'Offline AI is installed. The setup card above confirms Ready with a self-test.':'Set up offline AI above: one download, sized for this machine, then a self-test.';workingEngineProfile=engineProfileId(chooseBrainProfileId(d.totalRam/1073741824));model.value=workingEngineProfile;await firstRunSetup.refresh({runtimeMissing:!d.runtime,totalRam:d.totalRam,freeRam:d.freeRam,diskFree:d.diskFree,vulkan:d.vulkan,ocr:d.ocr});if(readyConfirmed)status.textContent='Ready · Offline AI passed its self-test on this machine.';}
+async function diagnostics(){try{if(!linkAddress.value)linkAddress.value=await invoke<string>('link_address')||'';if(await invoke<boolean>('link_status'))linkNotice.textContent='Sharing is currently on. Stop sharing to revoke the existing code, or start again to display a new pairing code.';}catch{}const d=await invoke<{runtime:boolean;model:boolean;ocr:boolean;totalRam:number;freeRam:number;diskFree?:number;vulkan?:boolean;engine?:EngineResidency;documents:string;log:string;version:string}>('workspace_diagnostics');if(!folder.value)folder.value=d.documents;diagnosticDetails.textContent=`AnF ${d.version} · Runtime ${d.runtime?'ready':'missing'} · Model ${d.model?'ready':'not downloaded'} · OCR ${d.ocr?'ready':'missing'}${d.totalRam?` · ${(d.totalRam/1073741824).toFixed(1)} GB RAM`:''}${d.freeRam?` (${(d.freeRam/1073741824).toFixed(1)} GB free)`:''}${d.diskFree?` · ${(d.diskFree/1073741824).toFixed(1)} GB disk free`:''} · ${engineResidencyNote(d.engine,d.freeRam)}\nStartup log: ${d.log}`;status.textContent=!d.runtime?'Some offline files are missing. Open Settings → Check installation for details.':d.model?'Offline AI is installed. The setup card above confirms Ready with a self-test.':'Set up offline AI on Home: one download, sized for this machine, then a self-test.';workingEngineProfile=engineProfileId(chooseBrainProfileId(d.totalRam/1073741824));model.value=workingEngineProfile;await firstRunSetup.refresh({runtimeMissing:!d.runtime,totalRam:d.totalRam,freeRam:d.freeRam,diskFree:d.diskFree,vulkan:d.vulkan,ocr:d.ocr});if(readyConfirmed)status.textContent='Ready · Offline AI passed its self-test on this machine.';}
 void (async()=>{try{await refreshProjects();await diagnostics();const entries=await invoke<Entry[]>('workspace_list_projects');if(entries.length){const p=await invoke<Project>('workspace_load_project',{id:entries[0].id});projectId=p.id;projectRevision=p.revision;name.value=p.name;title.value=p.title;question.value=p.question;draft.value=p.draft;history=p.history;sources=p.sources;memory.value=p.memory;model.value=workingEngineProfile;lastSavedSignature=JSON.stringify(snapshot());selector.value=p.id;renderHistory();renderSources();saved.textContent='Reopened your most recent project.';}else await saveProject();await invoke('log_line',{message:'workspace ready'});}catch(e){status.textContent=`Workspace initialization failed: ${String(e)}. Check installation and the startup log.`;}finally{setBusy(false);void dashboard.refresh();}})();
 
 writing?.setNoteProvider(()=>invoke<Entry[]>('workspace_list_projects',{query:''}));

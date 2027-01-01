@@ -11,7 +11,7 @@ import {
 // Fast-scroll top bar: a flick down tucks it away, scrolling up, the top
 // of the panel, focus inside the bar, a view switch, or the grab handle
 // brings it back. Slow reading scroll must never hide it — search, the
-// Kevo pill, the project name and Quick note stay reachable.
+// AnF pill, the project name and Quick note stay reachable.
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
 
@@ -140,7 +140,7 @@ test('wiring: main attaches the binder to the real header and panel host', () =>
   assert.match(main, /attachTopbarScrollHide\(\{scroller:panelHost,header:topbar,host:main\}\)/);
   assert.match(main, /const topbar=h\('header',\{class:'workspace-header anf-topbar'\}/);
   // The bar keeps every control it had: nothing was removed to hide it.
-  for (const kept of ['searchPill', 'kevoPill', 'quickNoteButton', 'viewTitle']) {
+  for (const kept of ['searchPill', 'anfPill', 'quickNoteButton', 'viewTitle']) {
     assert.ok(main.includes(kept), `${kept} must stay in the top bar`);
   }
 });
