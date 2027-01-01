@@ -11,6 +11,7 @@ import {createResearchLoopPanel} from './research-loop-panel';
 import {createTrackerHardeningPanel} from './tracker-hardening-panel';
 import {createPileTriagePanel} from './pile-triage-panel';
 import {createWatchDeskPanel} from './watch-desk-panel';
+import {createErrandBotsPanel} from './errand-bots-panel';
 import {createJustInCasePanel} from './just-in-case-panel';
 import {createLegalWatchPanel} from './legal-watch-panel';
 import {createEverydayToolsPanel} from './everyday-tools-panel';
@@ -764,6 +765,7 @@ export function createDashboard(a:Adapter){
     deskGroup('Day & tools','Piles, watch desk, kitchen and everyday tools, folded away until needed.',
       createPileTriagePanel((md)=>a.capture(md),a.notify,loadLocalNotes),
       createWatchDeskPanel((md)=>a.capture(md),a.notify,loadLocalNotes),
+      createErrandBotsPanel(a.notify),
       createJustInCasePanel(),
       createEverydayToolsPanel(),
       createStrandedToolsPanel(),

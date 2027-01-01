@@ -1,0 +1,56 @@
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  approveRefundDraft, cleanErrandLink, listingClues, markRefundSent,
+  planSessionStop, recordRefundReply, recordSale, sessionReceipt,
+  startPriceWatch, startRefundCase, verifySessionStopped,
+} from '../src/workspace/errand-bots.js';
+
+describe('errand bots', () => {
+  test('clues + queries from pasted text, tracking stripped', () => {
+    const w = startPriceWatch('https://www.tiktok.com/t/EXAMPLE/?utm_source=x&igsh=y',
+      'Touring 123 Example Ave! 3 bed 2 bath 1,800 sqft listed at $900,000', 'Anytown');
+    assert.equal(w.link, 'https://www.tiktok.com/t/EXAMPLE/');
+    assert.deepEqual(w.clues.addresses, ['123 Example Ave']);
+    assert.deepEqual([w.clues.beds, w.clues.baths, w.clues.sqft], [3, 2, 1800]);
+    assert.match(w.queries[0], /"123 Example Ave" Anytown/);
+    const r = recordSale(w, 950000);
+    assert.deepEqual([r.delta, r.deltaPct, w.status], [50000, 5.6, 'done']);
+    assert.throws(() => cleanErrandLink('ftp://x.example'), /http/);
+    assert.equal(listingClues('sold $1.2m').prices[0], 1200000);
+  });
+
+  test('refund: exact-draft approval, cap, voucher closes, denial does not', () => {
+    const c = startRefundCase('Example Chicken Co.', 'Biscuits were missing.', 'receipt.jpg');
+    assert.throws(() => markRefundSent(c), /approval/);
+    approveRefundDraft(c);
+    c.draft += ' edited';
+    assert.throws(() => markRefundSent(c), /approval/); // edit revokes
+    c.draft = c.draft.replace(' edited', '');
+    markRefundSent(c);
+    assert.equal(c.sends, 1);
+    assert.equal(recordRefundReply(c, 'Can you confirm the order number?'), false);
+    assert.equal(c.status, 'awaiting_approval');
+    assert.equal(recordRefundReply(c, 'Two free meal vouchers sent. Code MEAL-0000. Case closed.'), true);
+    assert.deepEqual([c.status, c.resolutionCodes], ['done', ['MEAL-0000']]);
+    const d = startRefundCase('Other', 'Cold food.', 'r.jpg');
+    approveRefundDraft(d); markRefundSent(d);
+    assert.equal(recordRefundReply(d, 'We cannot offer a refund.'), false);
+    assert.notEqual(d.status, 'done');
+    assert.throws(() => startRefundCase('X', '', ''), /nothing invented/);
+  });
+
+  test('session stopper: buffer, receipt, unnegated proof only', () => {
+    const start = 1_000_000_000;
+    const p = planSessionStop('charger', start, 240, 3, 5);
+    assert.equal(p.stopAt, start + 235 * 60_000);
+    assert.match(p.warning, /idle/);
+    assert.deepEqual(
+      [sessionReceipt(p, p.stopAt).minutesEarly, sessionReceipt(p, p.stopAt).overageCost], [5, 0]);
+    assert.equal(sessionReceipt(p, start + 300 * 60_000).overageCost, 3);
+    assert.throws(() => planSessionStop('x', start, 10, 0, 10), /buffer/);
+    assert.equal(verifySessionStopped('Not Charging', 'Status: Not Charging'), true);
+    assert.equal(verifySessionStopped('Cancelled', 'Not cancelled yet'), false);
+    assert.equal(verifySessionStopped('', 'Cancelled'), false);
+  });
+});
