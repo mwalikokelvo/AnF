@@ -129,7 +129,7 @@ export function recordRefundReply(c: RefundCase, replyText: string): boolean {
   const t = (replyText || '').trim();
   if (!t) throw new Error('empty reply is not a reply');
   if (c.status !== 'waiting_reply') throw new Error('reply only after a send, never on a closed case');
-  const denied = /\b(denied|declined|cannot|can't|unable|not eligible|no (?:refund|replacement|voucher|credit|free)|not (?:offer|provide|issue)|won't|will not|not yet|in error|reversed|pending|under review|mistake|mistakenly|not|never)\b|n't|\?\s*(?:no|not)\b|\bif\b[^.]{0,60}\bwould\b/i.test(t);
+  const denied = /\b(denied|declined|cannot|can't|unable|not eligible|no (?:refund|replacement|voucher|credit|free)|not (?:offer|provide|issue)|won't|will not|not yet|in error|reversed|pending|under review|mistake|mistakenly|accidental(?:ly)?|erroneous(?:ly)?|inadvertent(?:ly)?|unintentional(?:ly)?|wrongly|by accident|not|never)\b|n't|\?\s*(?:no|not)\b|\bif\b[^.]{0,60}\bwould\b/i.test(t);
   // a question is not a confirmation ("Have you been refunded?")
   const interrogative = t.split(/(?<=[.!])\s+/).some((seg) =>
     seg.includes('?') && /refund|voucher|credit|replacement|made it right|free meal/i.test(seg));
