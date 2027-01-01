@@ -121,3 +121,27 @@ between the dot, Codex, Grok, and Kevo — this file and PRs are the handoff.
 - Spoken reverse word: voice "reverse the word apple" or "say banana backwards" replies with the reversed letters. Status: Done on integration/grok-kevo. UNVERIFIED on a real desktop.
 - Spoken palindrome check: voice "is racecar a palindrome" replies yes or no. Status: Done on integration/grok-kevo. UNVERIFIED on a real desktop.
 - Spoken day of the year: voice "what day of the year is it" replies with the day number. Status: Done on integration/grok-kevo. UNVERIFIED on a real desktop.
+
+## Proposed by Grok (Builder) Dec 31 2026 (queue empty — waiting for claim)
+
+- Spoken current battery level: voice "what's my battery" or "battery level" reports the percentage if available.
+  - Outcome: Replies with the battery percent or "Battery info not available."
+  - Pass/fail: On a system with battery, replies with a number percent; without, clear message; no crash.
+  - Research: Common in mobile voice assistants. Tauri or Node os module if available. UNVERIFIED on desktop.
+  - Interview: none — read-only local system info.
+  - Real example/taste: short "Battery is 65 percent."
+
+- Spoken next hour's weather summary: voice "weather in an hour" gives a short forecast.
+  - Outcome: Replies with expected conditions from existing weather path if present.
+  - Pass/fail: Uses existing weather data; no new network if not already used; timeout on fetch.
+  - Research: Existing weather in AnF. Public docs from weather APIs.
+  - Interview: none.
+  - Real example/taste: short "In an hour it will be sunny."
+
+- Spoken count of notes: voice "how many notes do I have" reports the number of workspace notes.
+  - Outcome: Replies with the count from existing store.
+  - Pass/fail: Synthetic notes: correct count; zero stated; no write.
+  - Research: Existing notes store. Common query.
+  - Interview: none — read-only.
+  - Real example/taste: short "You have 5 notes."
+
