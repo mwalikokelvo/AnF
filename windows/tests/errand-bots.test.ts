@@ -49,7 +49,9 @@ describe('errand bots', () => {
       'Credit issued was a mistake.', 'Voucher sent? Check spam - actually no.',
       'Should we mark refund issued?', 'Made it right?',
       'Mistakenly refunded you.', 'Accidentally refunded you.',
-      'Refund issued accidentally.']) {
+      'Refund issued accidentally.', 'Refund issued incorrectly.',
+      'Mistaken refund issued.', 'Refund issued wrongfully.',
+      'Refund issued by oversight.']) {
       const e = startRefundCase('Shop', 'Missing.', 'r.jpg');
       approveRefundDraft(e); markRefundSent(e);
       assert.equal(recordRefundReply(e, reply), false, reply);
