@@ -144,6 +144,8 @@ const PLATFORM_ALIASES: Record<string, string> = {
   android: 'android', windows: 'windows', win32: 'windows', linux: 'linux',
   ubuntu: 'linux', debian: 'linux', fedora: 'linux', arch: 'linux',
   macos: 'macos', mac: 'macos', darwin: 'macos', ios: 'ios', chromeos: 'chromeos',
+  win: 'windows', pc: 'windows', desktop: 'windows', mobile: 'android',
+  cros: 'chromeos', chromebook: 'chromeos',
 };
 const canonPlatform = (value?: string | null): string =>
   PLATFORM_ALIASES[(value || '').toLowerCase().replace(/[^a-z0-9]/g, '')] ?? '';
@@ -199,7 +201,9 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
     if (/^\[[^\]]+\]:/.test(line)) continue; // footnote / reference definition
     // Heading? ATX (space optional), setext, bold-only, or a bare label.
     // A blockquote mark does not hide a heading from the section rules.
-    const bare = line.replace(/^(?:>\s?)+/, '');
+    const bare = line.replace(/^(?:>\s?)+/, '')
+      .replace(/<\/?(?:h[1-6]|summary|details|p|div|strong|b|em|i)[^>]*>/gi, '')
+      .replace(/^[*_](.+)[*_]:?$/, '$1').trim();
     let head: string | null = null, level = 2;
     const atx = /^(#{1,6})\s*(.+?)\s*#*$/.exec(bare);
     const bold = /^(?:\*\*|__)([^*_]+)(?:\*\*|__):?$/.exec(bare);
@@ -491,7 +495,7 @@ export function showUpdatePopup(
     void (result.cancel ?? result.pause)?.();
   });
   const skip = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Skip version'}) as HTMLButtonElement;
-  if (offer.latest === offer.current || offer.downloadable === false) skip.hidden = true;
+  if (offer.latest === offer.current) skip.hidden = true;
   let busy = false, finished = false;
   const previouslyFocused = document.activeElement as HTMLElement | null;
   const close = () => {
@@ -515,7 +519,10 @@ export function showUpdatePopup(
   };
   later.addEventListener('click', () => (finished ? close : snooze)());
   skip.addEventListener('click', () => {
-    savePrefs({...loadPrefs(storage), skipped: offer.latest}, storage);
+    if (offer.downloadable === false)
+      savePrefs({...loadPrefs(storage), snoozedVersion: offer.latest,
+        snoozeUntil: now() + 7 * UPDATE_SNOOZE_MS}, storage);
+    else savePrefs({...loadPrefs(storage), skipped: offer.latest}, storage);
     close();
   });
   const runStep = async (step: (onProgress?: (p: UpdateProgress) => void) => Promise<UpdateStep>,
