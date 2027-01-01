@@ -19,3 +19,7 @@
 .update-popup-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
 .update-popup-actions button{min-height:44px}
 @media(max-width:560px){.update-popup{padding:20px}.update-popup-actions button{flex:1 1 auto}}
+.update-popup-details{margin:12px 0 0;font-size:.88em;color:var(--muted)}
+.update-popup-details summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+.update-popup-details p{margin:6px 0;line-height:1.5;overflow-wrap:anywhere}
+.update-popup-fullnotes{margin:6px 0;padding:10px;border:1px solid var(--line);border-radius:10px;font:inherit;font-size:.92em;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto}

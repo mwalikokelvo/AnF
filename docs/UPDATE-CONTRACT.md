@@ -16,8 +16,10 @@ the workflow, is the fix that keeps that from recurring silently.
    the earlier tap-only check): the app checks GitHub's public API on launch,
    on close (window hidden to the tray, app backgrounded) and every 6 hours
    and pops the update screen up by itself — version, date,
-   What's new as at most 3 brief plain bullets for this platform only
-   (markdown stripped; other platforms' and download/checksum lines dropped),
+   What's new as at most 3 brief plain bullets (<=240 chars) for this
+   platform only (markdown/HTML stripped; other platforms' sections and
+   lines and download/checksum/licence/asset walls dropped; a line naming
+   this platform is kept),
    the download size, and the install-over warning — with
    **Download now / Remind me later (snooze 24 hours) / Skip version** (a newer
    version still pops). A failed check — offline, rate-limited, malformed —
@@ -27,12 +29,17 @@ the workflow, is the fix that keeps that from recurring silently.
    GitHub's `/releases/latest` excludes, so the check reads the releases
    list and applies the tag rules below; `/latest` would never fire.
    A manual **Check for updates** click in Settings always
-   answers (newer release, latest already, or could not check), even for a
-   version the automatic popup was told to skip or remind about later.
+   answers honestly — newer release, latest already, ahead, no verified
+   file for this device yet, or could not check — even for a version the
+   automatic popup was told to skip or remind about later. With no
+   verified file, Download is shown disabled with the reason up front,
+   never a browser reroute. Decluttered detail (filename, checksum,
+   publisher, previous version, full notes) stays folded under a labelled
+   Details disclosure, never deleted.
 2. **Download and open stay separate taps**: Download now downloads **inside
    AnF** (user, Dec 28, 2026: one click, download starts in-app, never a
    browser/Hugging Face reroute) — the button carries the size, a real
-   progress bar shows measured bytes, Pause keeps the partial and Resume
+   progress panel shows at once with measured bytes, Pause/Cancel keep the partial and Resume
    continues it (Range), a free-space check refuses plainly before bytes
    move, and SHA-256 must match before anything is offered. Opening the
    installer is its own tap after verification. The app never runs what it
@@ -92,8 +99,9 @@ the workflow, is the fix that keeps that from recurring silently.
 9. **Install-over guidance in the app, at the moment it matters** — not only in
    release notes the user may never open — and correct for the system asking.
 10. **Keep-previous, honestly scoped.** Versioned filenames mean the prior
-    installer stays on disk. No app promises that downgrading preserves data;
-    that is untested everywhere.
+    installer stays on disk, and the previous version is named as text in
+    the folded Details (no browser link). No app promises that downgrading
+    preserves data; that is untested everywhere.
 11. **Ahead is named.** An installed version newer than the latest release is
     told so ("You have 0.1.67; the latest published release is 0.1.66"), never
     called "the latest published version".

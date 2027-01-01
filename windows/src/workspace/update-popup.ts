@@ -32,12 +32,18 @@ export type UpdateOffer = {
   /** e.g. "100 MB" — shown before any download tap, always. */
   sizeLabel?: string | null;
   actionLabel?: string;
-  /** False when no verified file exists for this machine yet:
-   *  the popup then offers only Later/Skip, no fake primary. */
-  downloadable?: boolean;
-  /** Shown in the popup when no download is offered yet. */
-  note?: string;
   progressLabel?: string;
+  /** False when no verified file exists for this machine: Download is
+   *  shown disabled with `notice` up front, never a browser reroute. */
+  downloadable?: boolean;
+  /** Honest one-liner shown before any tap (no-file / manual answer). */
+  notice?: string;
+  /** Folded secondary detail (filename, checksum, publisher, previous
+   *  version, full notes) — decluttered, never deleted. */
+  fileName?: string | null;
+  digest?: string | null;
+  previousVersion?: string | null;
+  detail?: string | null;
 };
 export type UpdateStep = {
   message: string;
@@ -120,6 +126,7 @@ export function savePrefs(prefs: UpdatePrefs, storage: PrefsStorage | null = def
  *  during a snooze of that version. A newer version than the skipped or
  *  snoozed one always pops again. */
 export function shouldShowUpdate(offer: UpdateOffer, prefs: UpdatePrefs, now: number): boolean {
+  if (offer.newer === false) return false;
   if (offer.newer !== true) {
     const newer = compareVersions(offer.latest, offer.current);
     if (newer === null || newer <= 0) return false;
@@ -130,96 +137,129 @@ export function shouldShowUpdate(offer: UpdateOffer, prefs: UpdatePrefs, now: nu
   return true;
 }
 
-const PLATFORMS = ['android', 'windows', 'linux', 'macos', 'mac', 'ios'];
-const normPlatform = (p: string): string => p === 'mac' ? 'macos' : p;
-const platformsIn = (text: string): Set<string> => new Set(PLATFORMS
-  .filter(p => new RegExp(`\\b${p}\\b`).test(text)).map(normPlatform));
-const NOTE_NOISE = /\bsha-?256(sums)?\b|\bchecksums?\b|do not uninstall|smartscreen|full changelog|\.(apk|exe|dmg|appimage|tar\.gz|zip|msi)\b|^(download|install|uninstall|verify|extract)\b[^.]*\b(file|installer|app|update|folder|image)\b|^(run|open)\b[^.]*\b(installer|file)\b|^[0-9a-f]{64}$/i;
-const SKIP_HEAD = /\b(download|install|checksum|sha|verify|assets)\b/;
+const PLATFORM_ALIASES: Record<string, string> = {
+  android: 'android', windows: 'windows', win32: 'windows', linux: 'linux',
+  ubuntu: 'linux', debian: 'linux', fedora: 'linux', arch: 'linux',
+  macos: 'macos', mac: 'macos', darwin: 'macos', ios: 'ios', chromeos: 'chromeos',
+};
+const canonPlatform = (value?: string | null): string =>
+  PLATFORM_ALIASES[(value || '').toLowerCase().replace(/[^a-z0-9]/g, '')] ?? '';
+const platformsIn = (text: string): Set<string> => new Set(
+  [...text.toLowerCase().matchAll(/[a-z][a-z0-9]*/g)]
+    .map(m => PLATFORM_ALIASES[m[0]]).filter(Boolean));
+// Hard walls: never a What's-new bullet, whatever the platform.
+const NOTE_WALL = /\b(checksums?|sha-?(?:1|224|256|384|512)\w*|md5|signatures?|unsigned|notar\w+|gatekeeper|smartscreen|licen[cs]es?|copyright|eula|tarball|appimage|apk|sideload\w*)\b|©|\bhash(?:es)?\s*(?::|is|was|for)\b|\brelease assets\b|^assets\s*:|\bfull changelog\b|\.(?:apk|exe|dmg|msi|deb|rpm|appimage|tar\.gz|tgz|zip|pkg)\b/i;
+// Instructional download/install/verify lines are walls; feature lines that
+// merely mention downloading/installing ("Download manager resumes") stay.
+const NOTE_INSTRUCTION = /^(?:please\s+)?(?:download|install|uninstall|extract|upgrade|update)\s+(?:the|it|anf|now|from|for|over|to)\b|\b(?:download|install|uninstall)\s+(?:the|it|from|for|over)\b|\brun\s+the\b|\bverify\s+(?:the\s+)?(?:checksum|download|file|signature|sha|hash)\b|\bsetup\s+wizard\b/i;
+const NOTE_SKIP_HEAD = /\b(?:download|install|uninstall|checksum|sha-?\d+|sha|verify|assets|licen[cs]e|changelog|upgrade|requirements)\b|how to update|getting started/i;
 
+/** What's new, brief and plain: at most 3 short bullets (<=240 chars total)
+ *  for THIS platform. Release bodies are markdown walls with every
+ *  platform's instructions; none of that reaches the popup — headings
+ *  (ATX, setext, bold, label), links, images, code, tables, other
+ *  platforms' sections/lines and download/checksum/licence walls are
+ *  dropped, markdown marks stripped. A line naming this platform (even
+ *  beside another) is kept; with no known platform only generic lines
+ *  show. Text only, never HTML. */
 export function briefNotes(notes: string | null | undefined, platform?: string | null): string[] {
-  const raw = notes;
-  if (typeof raw !== 'string') return [];
-  const own = normPlatform((platform || '').toLowerCase());
+  const own = canonPlatform(platform);
   const ownNotes: string[] = [], genericNotes: string[] = [];
-  // Section state with heading level: a deeper generic subheading
-  // keeps its parent section; a skipped (download) section stays
-  // skipped through subheadings until a same/shallower heading.
-  let section: Set<string> | 'skip' | null = null, sectionLevel = 0; // null generic, 'skip', Set
-  let fenced = false;
-  const lines = raw.replace(/\r\n?/g, '\n').split('\n');
+  const seen = new Set<string>();
+  // Section stack by heading level: a deeper generic heading inherits its
+  // parent platform/skip section instead of leaking it as generic.
+  let stack: {level: number; section: string}[] = [];
+  let fence = '';
+  const lines = (notes || '').replace(/\r\n?/g, '\n').split('\n');
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (/^(```|~~~)/.test(line)) { fenced = !fenced; continue; }
-    if (fenced || !line || line.startsWith('|')) continue;
-    if (/^([-*_])(\s*\1){2,}$/.test(line)) continue; // rule
-    const bare = line.replace(/^(?:>\s?)+/, '');
-    let heading = null, level = 2;
-    const atx = /^(#{1,6})\s*(.+?)\s*#*$/.exec(bare);
-    const bold = /^(?:\*\*|__)(.+?)(?:\*\*|__):?$/.exec(bare);
-    const label = /^([A-Za-z][^:]{1,40}):$/.exec(bare);
-    const bareLabel = PLATFORMS.includes(bare.toLowerCase())
-      || /^(download|install|what'?s new|changes|fixes)$/i.test(bare)
-      ? bare : null;
-    if (atx && /[A-Za-z]/.test(atx[2])) { heading = atx[2]; level = atx[1].length; }
-    else if (i + 1 < lines.length && /^\s*(=+|-+)\s*$/.test(lines[i + 1])
-        && !/^(?:[-*+]|\d+[.)])\s/.test(bare)) {
-      heading = bare; level = lines[i + 1].trim().startsWith('=') ? 1 : 2; i++;
-    }
-    else if (bold && bold[1].length <= 60) heading = bold[1];
-    else if (label && label[1].split(/\s+/).length <= 5) heading = label[1];
-    else if (bareLabel) heading = bareLabel;
-    if (heading !== null) {
-      const head = heading.toLowerCase();
+    const raw = lines[i];
+    const line = raw.trim();
+    const fenceMark = /^(```|~~~)/.exec(line)?.[1];
+    if (fenceMark) { fence = fence === fenceMark ? '' : fenceMark; continue; }
+    if (fence || !line) continue;
+    if (/^(?: {4}|\t)/.test(raw) && !/^\s*(?:[-*•]|\d+[.)])\s/.test(raw)) continue; // indented code
+    if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(line)) continue; // rule / setext underline
+    if (line.includes('|') && (line.startsWith('|') || /\s\|\s/.test(line))) continue; // table row
+    if (/^\[\^[^\]]+\]:/.test(line)) continue; // footnote definition
+    // Heading? ATX (space optional), setext, bold-only, or a bare label.
+    let head: string | null = null, level = 2;
+    const atx = /^(#{1,6})\s*(.+?)\s*#*$/.exec(line);
+    const bold = /^\*\*([^*]+)\*\*:?$/.exec(line);
+    if (atx) { level = atx[1].length; head = atx[2]; }
+    else if (i + 1 < lines.length && /^(?:=+|-+)$/.test(lines[i + 1].trim())
+        && !/^(?:[-*•]|\d+[.)])\s/.test(line)) { level = lines[i + 1].trim().startsWith('=') ? 1 : 2; head = line; i++; }
+    else if (bold && bold[1].length <= 60) head = bold[1];
+    else if (/^[A-Za-z][\w /&+'-]{0,40}:$/.test(line)) head = line;
+    else if (PLATFORM_ALIASES[line.toLowerCase()] || /^(?:download|install|what'?s new|changes|fixes)$/i.test(line)) head = line;
+    if (head !== null) {
       const named = platformsIn(head);
-      if (section === 'skip' && level > sectionLevel) continue;
-      if (SKIP_HEAD.test(head) && !/\b(improvements?|fixes|changes)\b/.test(head)) {
-        section = 'skip'; sectionLevel = level;
-      } else if (named.size) { section = named; sectionLevel = level; }
-      else if (level <= sectionLevel || section === null) {
-        section = null; sectionLevel = level;
-      } // deeper generic subheading keeps the parent section
+      let section: string;
+      if (NOTE_SKIP_HEAD.test(head) && !/\b(?:improvements?|fixes|changes)\b/i.test(head)) section = 'skip';
+      else if (named.size && own && named.has(own)) section = own;
+      else if (named.size) section = 'other';
+      else section = ''; // generic: inherits only from a shallower parent
+      stack = stack.filter(e => e.level < level);
+      if (!section && stack.length) section = stack[stack.length - 1].section;
+      stack.push({level, section});
       continue;
     }
-    if (section === 'skip') continue;
-    const inOwnSection = section instanceof Set && !!own && section.has(own);
-    if (section instanceof Set && !inOwnSection) continue;
+    const section = stack.length ? stack[stack.length - 1].section : '';
     let clean = line
-      .replace(/<!--.*?-->/g, '')
-      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-      .replace(/\[([^\]]+)\]\[[^\]]*\]/g, '$1')
-      .replace(/https?:\/\/\S+/g, '').replace(/\bwww\.\S+/g, '')
-      .replace(/<[^>]+>/g, '')
-      .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')            // images
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')        // links keep their words
+      .replace(/\[([^\]]+)\]\[[^\]]*\]/g, '$1')       // reference links
+      .replace(/https?:\/\/\S+/g, '').replace(/\bwww\.\S+/g, '') // bare URLs
+      .replace(/<[^>]+>/g, '')                         // HTML tags
+      .replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, m =>
+        ({'&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' '}[m] ?? m))
       .replace(/^>\s?/, '')
-      .replace(/^(?:[-*•]|\d+[.)])\s+/, '')
-      .replace(/^\[[ xX]\]\s+/, '')
+      .replace(/^(?:[-*•–]|\d+[.)])\s+/, '')           // bullet / number mark
+      .replace(/^\[[ xX]\]\s+/, '')                    // task checkbox
       .replace(/(\*\*|__|~~|`)/g, '')
       .replace(/(^|\s)[*_]([^*_]+)[*_](?=\s|$|[.,;:])/g, '$1$2')
       .replace(/\s+/g, ' ')
       .trim();
-    if (!clean || NOTE_NOISE.test(clean)) continue;
+    if (!clean || NOTE_WALL.test(clean) || NOTE_INSTRUCTION.test(clean)) continue;
+    // A platform-labelled line overrides its section; unlabelled lines
+    // obey it (skip/other-platform sections never leak).
+    const labelPeek = /^([a-z]+):\s+/i.exec(clean);
+    const labelPlatform = labelPeek ? canonPlatform(labelPeek[1]) : '';
+    if (!labelPlatform && (section === 'skip' || section === 'other'
+        || (section && own && section !== own))) continue;
+    if (/^v?\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(clean)) continue; // version-only
+    if (/^[0-9a-f]{64}$/i.test(clean)) continue; // bare checksum hex
+    if (/^[\d.,]+\s*(?:KB|MB|GB)$/i.test(clean)) continue;        // size-only
+    // "Android: faster sync" is that platform's line; strip its label.
+    let lineOwn = !!section && section === own;
     const labelled = /^([a-z]+):\s+(.+)$/i.exec(clean);
-    let lineOwn = inOwnSection;
-    if (labelled && PLATFORMS.includes(labelled[1].toLowerCase())) {
-      if (normPlatform(labelled[1].toLowerCase()) !== own) continue;
+    if (labelled && PLATFORM_ALIASES[labelled[1].toLowerCase()]) {
+      if (canonPlatform(labelled[1]) !== own) continue;
       clean = labelled[2].trim();
       lineOwn = true;
     } else {
-      const named = platformsIn(clean.toLowerCase());
-      if (named.size && !named.has(own)) continue;
-      if (named.has(own)) lineOwn = true;
+      const named = platformsIn(clean);
+      // Other-platform line: dropped unless it also names this platform.
+      if (named.size && !(own && named.has(own))) continue;
+      if (own && named.has(own)) lineOwn = true;
     }
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
     if (clean.length > 90) clean = `${clean.slice(0, 89).trimEnd()}…`;
-    const bucket = lineOwn ? ownNotes : genericNotes;
-    if (!bucket.includes(clean)) bucket.push(clean);
+    (lineOwn ? ownNotes : genericNotes).push(clean);
   }
+  // Own-platform bullets first, so generic lines cannot cap them out.
   const out: string[] = [];
-  for (const note of [...ownNotes, ...genericNotes]) {
+  for (let note of [...ownNotes, ...genericNotes]) {
+    const used = out.join(' ').length + (out.length ? 1 : 0);
+    if (used + note.length > NOTES_LIMIT) {
+      const room = NOTES_LIMIT - used;
+      if (room < 24) break;
+      note = `${note.slice(0, room - 1).trimEnd()}…`;
+    }
+    out.push(note);
     if (out.length >= 3) break;
-    if (out.join(' ').length + note.length > 240) continue; // short later fits
-    if (!out.includes(note)) out.push(note);
   }
   return out;
 }
@@ -251,7 +291,7 @@ export async function runUpdateCheck(
 
 // ---- Android release pick (desktop picks in Rust, same contract) ----
 
-export type AndroidUpdate = {offer: UpdateOffer; assetUrl: string; pageUrl: string; sizeBytes: number; digest: string};
+export type AndroidUpdate = {offer: UpdateOffer; assetUrl: string; pageUrl: string; sizeBytes: number; digest: string; fileName: string};
 
 const strictTag = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-([0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*))?$/;
 
@@ -323,9 +363,11 @@ export function pickAndroidRelease(
     if (typeof asset.size !== 'number' || asset.size <= 0) continue;
     if (typeof asset.digest !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(asset.digest)) continue;
     best = {
-      assetUrl, pageUrl, sizeBytes: asset.size, digest: asset.digest.slice('sha256:'.length),
+      assetUrl, pageUrl, sizeBytes: asset.size, digest: asset.digest.slice('sha256:'.length), fileName: name,
       offer: {
         current, latest: version, newer: true, platform: 'Android', sizeLabel: formatSize(asset.size),
+        downloadable: true, fileName: name, digest: asset.digest.slice('sha256:'.length),
+        detail: 'Android only allows the update if it is signed with the same key as the installed app. The file is checked against the release SHA-256 before install is offered.',
         publishedAt: typeof release.published_at === 'string' ? release.published_at : null,
         notes: typeof release.body === 'string' ? release.body : null,
       },
@@ -334,35 +376,60 @@ export function pickAndroidRelease(
   return best;
 }
 
+/** Honest manual-check answer when no Android update can be offered:
+ *  newer-but-no-verified-file, ahead, current, or nothing published —
+ *  never a false "latest published version". Null only for a malformed
+ *  answer, which the caller must surface as a failed check. */
+export function androidReleaseNotice(releases: unknown, current: string): string | null {
+  if (!Array.isArray(releases)) return null;
+  let latest: string | null = null;
+  for (const release of releases as Record<string, unknown>[]) {
+    if (!release || release.draft !== false || typeof release.tag_name !== 'string') continue;
+    const match = strictTag.exec(release.tag_name);
+    if (!match) continue;
+    if (match[5] && !match[5].split(/[.-]/).includes('preview')) continue;
+    const version = match[5] ? `${match[1]}.${match[2]}.${match[3]}-${match[5]}` : `${match[1]}.${match[2]}.${match[3]}`;
+    if (release.html_url !== `https://github.com/mwalikokelvo/AnF/releases/tag/v${version}`) continue;
+    if (!latest || (compareVersions(version, latest) ?? 0) > 0) latest = version;
+  }
+  if (!latest) return `You have ${current}. No release has been published yet.`;
+  const order = compareVersions(latest, current) ?? 0;
+  if (order > 0) return `Version ${latest} is available. You have ${current}. No verified file for this Android device yet, so there is nothing to download here — check again later. Nothing was downloaded.`;
+  if (order < 0) return `You have ${current}; the latest published release is ${latest}. You are ahead of it, so there is nothing to download.`;
+  return `You have ${current}, the latest published version.`;
+}
 
-/** Newest contract release newer than current, asset or not — so a
- *  manual check can honestly say "newer, but no verified Android file
- *  yet" instead of claiming the installed version is the latest. */
-export function newerAndroidRelease(
-  releases: unknown,
-  current: string,
-): {latest: string; notes: string | null; publishedAt: string | null} | null {
+/** Newest contract release newer than current, asset or not. */
+export function newerAndroidRelease(releases: unknown, current: string):
+    {latest: string; notes: string | null; publishedAt: string | null} | null {
   if (!Array.isArray(releases)) return null;
   let best: {latest: string; notes: string | null; publishedAt: string | null} | null = null;
   for (const release of releases as Record<string, unknown>[]) {
     if (!release || release.draft !== false || typeof release.tag_name !== 'string') continue;
     const match = strictTag.exec(release.tag_name);
-    if (!match) continue;
-    const suffix = match[5];
-    if (suffix && !suffix.split(/[.-]/).includes('preview')) continue;
-    const version = suffix ? `${match[1]}.${match[2]}.${match[3]}-${suffix}`
-      : `${match[1]}.${match[2]}.${match[3]}`;
+    if (!match || (match[5] && !match[5].split(/[.-]/).includes('preview'))) continue;
+    const version = match[5] ? `${match[1]}.${match[2]}.${match[3]}-${match[5]}` : `${match[1]}.${match[2]}.${match[3]}`;
     if (release.html_url !== `https://github.com/mwalikokelvo/AnF/releases/tag/v${version}`) continue;
     if ((compareVersions(version, current) ?? 0) <= 0) continue;
     if (best && (compareVersions(version, best.latest) ?? 0) <= 0) continue;
-    best = {latest: version,
-      notes: typeof release.body === 'string' ? release.body : null,
+    best = {latest: version, notes: typeof release.body === 'string' ? release.body : null,
       publishedAt: typeof release.published_at === 'string' ? release.published_at : null};
   }
   return best;
 }
 
 // ---- The popup itself ----
+
+/** One update download at a time across popup and Settings panel: a
+ *  second tap must not start a hidden duplicate of the same file. */
+let downloadInFlight = false;
+export function updateDownloadInFlight(): boolean { return downloadInFlight; }
+/** Claim the single download slot (Settings panel); false = already busy. */
+export function claimUpdateDownload(): boolean {
+  if (downloadInFlight) return false;
+  downloadInFlight = true; return true;
+}
+export function releaseUpdateDownload(): void { downloadInFlight = false; }
 
 export function showUpdatePopup(
   root: HTMLElement,
@@ -376,7 +443,8 @@ export function showUpdatePopup(
   const meta = [`You have ${offer.current}`, date && `Released ${date}`, offer.sizeLabel && `Download ${offer.sizeLabel}`]
     .filter(Boolean).join(' · ');
   const notes = briefNotes(offer.notes, offer.platform);
-  const status = h('p', {class: 'update-popup-status', role: 'status', text: offer.note ?? ''});
+  const status = h('p', {class: 'update-popup-status', role: 'status',
+    text: offer.downloadable === false ? (offer.notice ?? '') : ''});
   const guidance = h('p', {class: 'update-popup-guidance', hidden: true});
   const update = h('button', {type: 'button', class: 'primary', 'data-keep-enabled': true,
     text: offer.actionLabel ?? 'Download now'}) as HTMLButtonElement;
@@ -384,7 +452,18 @@ export function showUpdatePopup(
   const bar = h('progress', {'aria-label': 'Update download progress', max: 100, value: 0, hidden: true,
     style: 'width:100%;height:10px;margin:6px 0'}) as HTMLProgressElement;
   const pause = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Pause', hidden: true}) as HTMLButtonElement;
-  pause.addEventListener('click', () => { void result.pause?.(); });
+  const cancel = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Cancel download', hidden: true}) as HTMLButtonElement;
+  let cancelling = false;
+  pause.addEventListener('click', () => {
+    pause.disabled = true; pause.textContent = 'Pausing…';
+    status.textContent = 'Pausing… what arrived is kept for Resume.';
+    void result.pause?.();
+  });
+  cancel.addEventListener('click', () => {
+    cancelling = true; cancel.disabled = true; pause.disabled = true;
+    status.textContent = 'Cancelling… what arrived is kept; Resume from Check for updates.';
+    void result.pause?.();
+  });
   const skip = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Skip version'}) as HTMLButtonElement;
   let busy = false, finished = false;
   const close = () => { backdrop.remove(); document.removeEventListener('keydown', onKey); };
@@ -398,10 +477,22 @@ export function showUpdatePopup(
     savePrefs({...loadPrefs(storage), skipped: offer.latest}, storage);
     close();
   });
-  const runStep = async (step: (onProgress?: (p: UpdateProgress) => void) => Promise<UpdateStep>, progress: string) => {
+  const runStep = async (step: (onProgress?: (p: UpdateProgress) => void) => Promise<UpdateStep>,
+      progress: string, kind: 'download' | 'install' = 'download', retryLabel?: string) => {
+    if (busy) return;
+    if (kind === 'download' && downloadInFlight) {
+      status.textContent = 'This update is already downloading in AnF — see its progress there. Nothing was started twice.';
+      return;
+    }
     busy = true;
+    if (kind === 'download') downloadInFlight = true;
     update.disabled = later.disabled = skip.disabled = true;
-    pause.hidden = !result.pause;
+    pause.hidden = kind !== 'download' || !result.pause;
+    cancel.hidden = kind !== 'download' || !result.pause;
+    pause.disabled = cancel.disabled = false;
+    pause.textContent = 'Pause';
+    // Progress panel yields at once, indeterminate until bytes are known.
+    if (kind === 'download') { bar.hidden = false; bar.removeAttribute('value'); }
     status.textContent = progress;
     try {
       const done = await step(p => {
@@ -418,7 +509,7 @@ export function showUpdatePopup(
         const next = done.next;
         update.textContent = next.label;
         update.onclick = () => void runStep(
-          async () => ({message: await next.run(), guidance: done.guidance}), 'Opening…');
+          async () => ({message: await next.run(), guidance: done.guidance}), 'Opening…', 'install', next.label);
         update.disabled = false;
       } else {
         finished = true;
@@ -428,23 +519,44 @@ export function showUpdatePopup(
       }
     } catch (error) {
       // Plain words, installer never offered: a checksum mismatch lands here.
-      // Paused/interrupted keeps the partial, so the same button resumes it.
+      // Paused/interrupted keeps the partial, so the same button resumes it;
+      // a failed install tap retries the install, never re-downloads.
       status.textContent = String(error).replace(/^Error:\s*/, '');
-      if (result.pause) update.textContent = offer.sizeLabel ? `Resume update (${offer.sizeLabel})` : 'Resume update';
+      if (kind === 'install') update.textContent = retryLabel ?? 'Try install again';
+      else if (result.pause) update.textContent = offer.sizeLabel ? `Resume update (${offer.sizeLabel})` : 'Resume update';
       update.disabled = false;
+      if (cancelling) close();
     } finally {
       busy = false;
+      if (kind === 'download') downloadInFlight = false;
+      cancelling = false;
       pause.hidden = true;
+      cancel.hidden = true;
       later.disabled = skip.disabled = false;
     }
   };
-  if (offer.downloadable === false) update.hidden = true;
   update.onclick = () => void runStep(result.update, offer.progressLabel ?? 'Working…');
   const whatsNew = notes.length
     ? h('div', {class: 'update-popup-whatsnew'},
         h('strong', {text: "What's new"}),
         // Release notes are untrusted text: brief plain bullets, text only.
         h('ul', {}, ...notes.map(note => h('li', {text: note}))))
+    : null;
+  if (offer.downloadable === false) update.disabled = true;
+  // Decluttered, not deleted: filename, checksum, publisher/previous/full
+  // notes stay reachable folded, labelled, text only.
+  const detailLines = [
+    offer.fileName && `File: ${offer.fileName}${offer.sizeLabel ? ` (${offer.sizeLabel})` : ''}`,
+    offer.digest && `SHA-256: ${offer.digest}`,
+    offer.detail,
+    offer.previousVersion && `Previous release: ${offer.previousVersion}. Your previous installer stays on disk; whether downgrading keeps data is untested.`,
+  ].filter(Boolean) as string[];
+  const fullNotes = (offer.notes || '').trim().slice(0, 1200);
+  const details = detailLines.length || fullNotes
+    ? h('details', {class: 'update-popup-details'}, h('summary', {text: 'Details'}),
+        ...detailLines.map(line => h('p', {text: line})),
+        fullNotes ? h('p', {text: 'Full release notes (all platforms):'}) : null,
+        fullNotes ? h('pre', {class: 'update-popup-fullnotes', text: fullNotes}) : null)
     : null;
   const backdrop = h('div', {class: 'update-popup-backdrop'},
     h('section', {class: 'update-popup', role: 'dialog', 'aria-modal': 'true', 'aria-label': `AnF ${offer.latest} is available`},
@@ -455,12 +567,12 @@ export function showUpdatePopup(
       whatsNew,
       h('p', {class: 'update-popup-installover',
         text: 'Installs over your current AnF — do not uninstall first, or your data goes with it.'}),
-      status, bar, guidance,
-      h('div', {class: 'update-popup-actions'}, update, pause, later, skip),
+      status, bar, guidance, details,
+      h('div', {class: 'update-popup-actions'}, update, pause, cancel, later, skip),
     ));
   document.addEventListener('keydown', onKey);
   root.append(backdrop);
-  update.focus();
+  (offer.downloadable === false ? later : update).focus();
   return close;
 }
 
@@ -475,11 +587,18 @@ export function shouldCloseCheck(lastCheckAt: number, now: number): boolean {
 export async function runManualUpdateCheck(
   root: HTMLElement,
   check: () => Promise<UpdateCheckResult | null>,
-  options: {storage?: PrefsStorage | null; now?: () => number} = {},
-): Promise<'shown' | 'none' | 'failed'> {
+  options: {storage?: PrefsStorage | null; now?: () => number;
+    onNotice?: (message: string) => void} = {},
+): Promise<'shown' | 'none' | 'failed' | 'notice'> {
   let result: UpdateCheckResult | null;
   try { result = await check(); } catch { return 'failed'; }
   if (!result) return 'none';
+  // No offer to pop (up to date / ahead / no verified file for this
+  // device): answer in words, honestly, where the person tapped.
+  if (result.offer.newer === false && result.offer.notice) {
+    options.onNotice?.(result.offer.notice);
+    return 'notice';
+  }
   if (!root.querySelector('.update-popup')) showUpdatePopup(root, result, options);
   return 'shown';
 }

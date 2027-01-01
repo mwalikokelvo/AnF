@@ -54,3 +54,17 @@ mobile}.png are rendered replicas of the shipped popup text/layout,
 labelled in-image. Device install-over: UNVERIFIED.
 — AnF
 
+
+Partner-review fix round: seeded What's-new leaks closed (setext/bold/label
+and nested platform sections, joint headings, own-platform bullets first,
+SHA256SUMS/licence/asset walls, tables/fences/indented code, task boxes,
+reference links, entities; caps 3 bullets/240 chars; own-platform and
+feature lines kept). Manual check answers honestly on both surfaces incl.
+newer-but-no-verified-file, ahead, malformed (never false up-to-date);
+no-asset Download disabled with reason up front. Decluttered filename/
+checksum/publisher/previous-version/full-notes restored folded under
+Details. Download yields progress panel at once with Pause/Cancel/Resume/
+retry-install; popup and panel share one download slot. No gzip/size cap
+exists in this repo's CI to raise; additions kept lean.
+Device install-over: UNVERIFIED.
+— AnF
