@@ -628,4 +628,12 @@ test("what's new round 14: structural heading in closed details never evicts sum
   assert.deepEqual(briefNotes(
     '<!-- <details> -->\n## What\'s new\n- Faster sync', 'Windows'),
     ['Faster sync'], 'a details mention in a comment opens no scope');
+  // Nested comment markers: one strip pass would re-form "<!--" around
+  // the details tag / secret, so stripping repeats to a fixpoint.
+  assert.deepEqual(briefNotes(
+    '<<!-- -->!-- <details> -->\n## What\'s new\n- Faster sync', 'Windows'),
+    ['Faster sync'], 're-formed comment still opens no details scope');
+  assert.deepEqual(briefNotes(
+    "## What's new\n- Faster <<!-- -->!-- secret --> sync", 'Windows'),
+    ['Faster sync'], 're-formed comment body never reaches a bullet');
 });

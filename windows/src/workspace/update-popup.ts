@@ -228,10 +228,26 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
   const isTableRow = (line: string) =>
     line.includes('|') && (line.startsWith('|') || /\s\|\s/.test(line));
   const isFootnoteDef = (line: string) => /^\[[^\]]+\]:/.test(line);
+  // Comment strip to a fixpoint: one pass can reintroduce "<!--"
+  // ("<<!-- -->!-- x -->" -> "<!-- x -->"), leaking the comment body.
+  const stripComments = (s: string): string => {
+    let cur = s, prev = '';
+    do {
+      prev = cur;
+      cur = cur.replace(/<!--[\s\S]*?-->/g, '');
+    } while (cur !== prev);
+    return cur;
+  };
   // Details tags inside code spans or comments are mentions, not scopes.
-  const detailsTokens = (line: string) => line
-    .replace(/<!--[\s\S]*?-->/g, '').replace(/`[^`]*`/g, '')
-    .match(/<details\b[^>]*>|<\/details\s*>/gi) || [];
+  // Both strips repeat: removing one can re-form the other around a tag.
+  const detailsTokens = (line: string) => {
+    let cur = line, prev = '';
+    do {
+      prev = cur;
+      cur = stripComments(cur).replace(/`[^`]*`/g, '');
+    } while (cur !== prev);
+    return cur.match(/<details\b[^>]*>|<\/details\s*>/gi) || [];
+  };
   // Split details/summary tags onto their own lines so same-line order
   // is honoured (summary before an HTML heading; a close before a
   // heading makes that heading genuinely outside). Fenced, indented,
@@ -290,7 +306,7 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
     if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(line)) continue; // rule / setext underline
     if (isTableRow(line)) continue; // table row
     if (isFootnoteDef(line)) continue; // footnote / reference definition
-    line = line.replace(/<!--[\s\S]*?-->/g, '').trim(); // comments are not notes
+    line = stripComments(line).trim(); // comments are not notes
     if (!line) continue;
     // Heading? ATX (space optional), setext, emphasised-only, or a bare
     // label. A blockquote mark does not hide a heading from the rules.
