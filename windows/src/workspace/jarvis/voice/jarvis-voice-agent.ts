@@ -18,6 +18,7 @@ import { isDayOfYearRequest, spokenDayOfYear } from "./kevo-day-of-year";
 import { isWeekNumberRequest, spokenWeekNumber } from "./kevo-week-number";
 import { isQuarterRequest, spokenQuarter } from "./kevo-quarter";
 import { isLeapYearRequest, spokenLeapYear } from "./kevo-leap-year";
+import { isTimezoneNameRequest, spokenTimezoneName } from "./kevo-timezone-name";
 
 import { diceOverLimitRequest, isFactRequest, parseDiceRequest, parseSpokenCount, randomFact, rollDice, SPOKEN_COUNT } from './kevo-fun';
 import { isQuoteRequest, quoteOfTheDay } from './kevo-quote';
@@ -1373,6 +1374,9 @@ if (isDayOfYearRequest(lower)) {
     }
     if (isQuarterRequest(lower)) {
       return done("quarter", spokenQuarter());
+    }
+    if (isTimezoneNameRequest(lower)) {
+      return done("timezone-name", spokenTimezoneName());
     }
     if (isLeapYearRequest(lower)) {
       return done("leap-year", spokenLeapYear());

@@ -14,6 +14,14 @@ between the dot, Codex, Grok, and Kevo — this file and PRs are the handoff.
 
 ## Queued
 
+### Spoken current timezone name
+- Status: In flight (Grok (Builder), Dec 31 2026)
+- Outcome: Voice "what timezone am I in" replies with the system timezone name.
+- Pass/fail: Matching phrase returns a reply containing "timezone"; non-matching is false. Local only.
+- Research: Standard in Siri and Google Assistant world clock. Local Intl API.
+- Interview: none.
+- Real example/taste: short "You are in the America/Los_Angeles timezone."
+
 (empty — previous items Done on staging or main; see main for history)
 
 ## Done recently
