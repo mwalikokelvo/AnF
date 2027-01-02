@@ -1,249 +1,260 @@
 {
-  "journey": "Listening Place: personas/EQ apply, offline playlist sync merge, timestamp comments, feed controls, year-in-review share cards",
+  "journey": "Reactive onboarding companion: typing lean, secret-field look-away, pointer gaze, success/error, reduced-motion still (first-run setup + cloud-backup sign-in)",
+  "waiver": "Screenshot PNGs from PR #675 (proof-pack/reactive-companion-dec31/*.png) are not carried into this rebased survivor: the snapshot push route cannot carry binary files, and inventing replacement screenshots would not be proof. Behaviour is pinned by windows/tests/reactive-companion.test.ts in CI and the QA script scripts/app-qa/reactive-companion.mjs; taste/device remain UNVERIFIED and a real screenshot pack must be added before this is treated as device-proven.",
   "artifacts": [
     {
-      "path": "proof-pack/listening-place-test-output.txt",
-      "kind": "test-output"
+      "path": "proof-pack/reactive-companion-dec31/receipt.txt",
+      "kind": "receipt"
     }
   ],
-  "note": "Authored test-output artifact from the PR; device/UI screenshot UNVERIFIED.",
+  "note": "Browser-fixture proof (scripts/app-qa/reactive-companion.mjs) against the real built workspace with fake values only. Surface files: windows/src/workspace/reactive-companion.ts, reactive-companion.css, first-run-setup.ts, cloud-backup-panel.ts. Taste/device UNVERIFIED. Refreshed onto current main (10a6201c) as survivor of #695; previous_pack is current main manifest verbatim nested.",
   "previous_pack": {
-    "journey": "Selfie Sing, Listening Place story, shareable recap, playlist editing, timestamp commands",
+    "journey": "Listening Place: personas/EQ apply, offline playlist sync merge, timestamp comments, feed controls, year-in-review share cards",
     "artifacts": [
       {
-        "path": "proof-pack/radar-listening-place-desktop.png",
-        "kind": "screenshot"
-      },
-      {
-        "path": "proof-pack/radar-music-options-desktop.png",
-        "kind": "screenshot"
+        "path": "proof-pack/listening-place-test-output.txt",
+        "kind": "test-output"
       }
     ],
-    "note": "Desktop screenshots from the PR; device UNVERIFIED.",
+    "note": "Authored test-output artifact from the PR; device/UI screenshot UNVERIFIED.",
     "previous_pack": {
-      "journey": "Loop receipt/evaluator scores every tool-loop trajectory with grounded numbers",
-      "waiver": "Agent-loop receipt with counts-only trace, no new rendered panel. Refreshed onto current main in the fixer lane via GitHub API only (no device/browser artifact producible in this lane, and a synthetic artifact would not be proof of the installed app). Exact-head CI gates run the core-journey tests; visual/device proof remains UNVERIFIED and a real proof pack is required before this change is treated as device-proven.",
-      "note": "Surface files: windows/src/workspace/jarvis/voice/anf-tool-loop.ts, windows/src/workspace/main.ts. Device/live-model UNVERIFIED.",
+      "journey": "Selfie Sing, Listening Place story, shareable recap, playlist editing, timestamp commands",
+      "artifacts": [
+        {
+          "path": "proof-pack/radar-listening-place-desktop.png",
+          "kind": "screenshot"
+        },
+        {
+          "path": "proof-pack/radar-music-options-desktop.png",
+          "kind": "screenshot"
+        }
+      ],
+      "note": "Desktop screenshots from the PR; device UNVERIFIED.",
       "previous_pack": {
-        "journey": "Free Shelf open-source twins, debloat external-tool pointer, model honesty labels",
-        "waiver": "Catalogue and label honesty change. Refreshed onto current main in the fixer lane via GitHub API only (no device/browser artifact producible in this lane, and a synthetic artifact would not be proof of the installed app). Exact-head CI gates run the core-journey tests; visual/device proof remains UNVERIFIED and a real proof pack is required before this change is treated as device-proven.",
-        "note": "Surface files: shared/domain/free-shelf.ts, shared/domain/debloat-desk.ts, windows/src/workspace/debloat-desk-panel.ts. Device UNVERIFIED.",
+        "journey": "Loop receipt/evaluator scores every tool-loop trajectory with grounded numbers",
+        "waiver": "Agent-loop receipt with counts-only trace, no new rendered panel. Refreshed onto current main in the fixer lane via GitHub API only (no device/browser artifact producible in this lane, and a synthetic artifact would not be proof of the installed app). Exact-head CI gates run the core-journey tests; visual/device proof remains UNVERIFIED and a real proof pack is required before this change is treated as device-proven.",
+        "note": "Surface files: windows/src/workspace/jarvis/voice/anf-tool-loop.ts, windows/src/workspace/main.ts. Device/live-model UNVERIFIED.",
         "previous_pack": {
-          "journey": "Media caption search over own captions only (engine only, shelf wiring owed)",
-          "waiver": "Engine-only change with no rendered surface yet: caption search is not wired into the media shelf, so no screenshot of a user journey can honestly exist. Refreshed onto current main in the fixer lane via GitHub API only (no device/browser artifact producible in this lane, and a synthetic artifact would not be proof of the installed app). Exact-head CI gates run the core-journey tests; visual/device proof remains UNVERIFIED and a real proof pack is required before this change is treated as device-proven.",
-          "note": "Surface files: windows/src/workspace/caption-search.ts. Engine only, wiring owed, device UNVERIFIED.",
+          "journey": "Free Shelf open-source twins, debloat external-tool pointer, model honesty labels",
+          "waiver": "Catalogue and label honesty change. Refreshed onto current main in the fixer lane via GitHub API only (no device/browser artifact producible in this lane, and a synthetic artifact would not be proof of the installed app). Exact-head CI gates run the core-journey tests; visual/device proof remains UNVERIFIED and a real proof pack is required before this change is treated as device-proven.",
+          "note": "Surface files: shared/domain/free-shelf.ts, shared/domain/debloat-desk.ts, windows/src/workspace/debloat-desk-panel.ts. Device UNVERIFIED.",
           "previous_pack": {
-            "journey": "Update popup What's new: structural heading inside closed details nests under summary and never leaks; nested comment markers strip to a fixpoint",
-            "artifacts": [
-              {
-                "path": "proof-pack/update-popup-closed-details-test-output.txt",
-                "kind": "test-output"
-              }
-            ],
-            "note": "Logic-only follow-up to #692: no visual change, so the #692 desktop+mobile popup replicas in the previous pack stand; fresh artifact is the update-popup test output (19/19) incl. round-14 closed-details matrix and nested-comment fixpoint cases. No release. Device UNVERIFIED.",
+            "journey": "Media caption search over own captions only (engine only, shelf wiring owed)",
+            "waiver": "Engine-only change with no rendered surface yet: caption search is not wired into the media shelf, so no screenshot of a user journey can honestly exist. Refreshed onto current main in the fixer lane via GitHub API only (no device/browser artifact producible in this lane, and a synthetic artifact would not be proof of the installed app). Exact-head CI gates run the core-journey tests; visual/device proof remains UNVERIFIED and a real proof pack is required before this change is treated as device-proven.",
+            "note": "Surface files: windows/src/workspace/caption-search.ts. Engine only, wiring owed, device UNVERIFIED.",
             "previous_pack": {
-              "journey": "Update popup: brief platform-only What's new, honest manual check, folded Details, Download yields progress panel with Pause/Cancel/Resume",
+              "journey": "Update popup What's new: structural heading inside closed details nests under summary and never leaks; nested comment markers strip to a fixpoint",
               "artifacts": [
                 {
-                  "path": "proof-pack/anf-update-popup-desktop.png",
-                  "kind": "screenshot"
-                },
-                {
-                  "path": "proof-pack/anf-update-popup-mobile.png",
-                  "kind": "screenshot"
-                },
-                {
-                  "path": "proof-pack/update-popup-receipt.txt",
-                  "kind": "receipt"
+                  "path": "proof-pack/update-popup-closed-details-test-output.txt",
+                  "kind": "test-output"
                 }
               ],
-              "note": "Desktop+mobile rendered replicas of the shipped popup labels incl. folded Details and Cancel download (no browser/device in this lane, labelled in-image). Seeded leak/manual/no-asset/duplicate tests in CI. Device UNVERIFIED.",
+              "note": "Logic-only follow-up to #692: no visual change, so the #692 desktop+mobile popup replicas in the previous pack stand; fresh artifact is the update-popup test output (19/19) incl. round-14 closed-details matrix and nested-comment fixpoint cases. No release. Device UNVERIFIED.",
               "previous_pack": {
-                "journey": "Presentation and link safety: voice reference/next/back/translation commands drive the bilingual audience surface, homograph guard warns before opening, paste hygiene strips and counts invisible characters",
+                "journey": "Update popup: brief platform-only What's new, honest manual check, folded Details, Download yields progress panel with Pause/Cancel/Resume",
                 "artifacts": [
                   {
-                    "path": "proof-pack/anf-presentation-desktop.png",
+                    "path": "proof-pack/anf-update-popup-desktop.png",
                     "kind": "screenshot"
                   },
                   {
-                    "path": "proof-pack/anf-presentation-mobile.png",
+                    "path": "proof-pack/anf-update-popup-mobile.png",
                     "kind": "screenshot"
+                  },
+                  {
+                    "path": "proof-pack/update-popup-receipt.txt",
+                    "kind": "receipt"
                   }
                 ],
-                "note": "Browser-fixture screenshots (scripts/app-qa/presentation-guard.mjs, desktop+mobile, problems: 0), not device screenshots. Device UNVERIFIED.",
+                "note": "Desktop+mobile rendered replicas of the shipped popup labels incl. folded Details and Cancel download (no browser/device in this lane, labelled in-image). Seeded leak/manual/no-asset/duplicate tests in CI. Device UNVERIFIED.",
                 "previous_pack": {
-                  "journey": "Continuity desk: write the handoff note at close, resume in one click stopping at owner questions, quota snapshot before pause, brief chain gated on report-back",
+                  "journey": "Presentation and link safety: voice reference/next/back/translation commands drive the bilingual audience surface, homograph guard warns before opening, paste hygiene strips and counts invisible characters",
                   "artifacts": [
                     {
-                      "path": "proof-pack/anf-continuity-desktop.png",
+                      "path": "proof-pack/anf-presentation-desktop.png",
                       "kind": "screenshot"
                     },
                     {
-                      "path": "proof-pack/anf-continuity-mobile.png",
+                      "path": "proof-pack/anf-presentation-mobile.png",
                       "kind": "screenshot"
                     }
                   ],
-                  "note": "Browser-fixture screenshots (scripts/app-qa/continuity.mjs, desktop+mobile, problems: 0), not device screenshots. Device UNVERIFIED.",
+                  "note": "Browser-fixture screenshots (scripts/app-qa/presentation-guard.mjs, desktop+mobile, problems: 0), not device screenshots. Device UNVERIFIED.",
                   "previous_pack": {
-                    "journey": "Life Board on Home: vision, energy slider, today's habits/tasks check off and persist; week/goals/balance/numbers/journal folded",
+                    "journey": "Continuity desk: write the handoff note at close, resume in one click stopping at owner questions, quota snapshot before pause, brief chain gated on report-back",
                     "artifacts": [
                       {
-                        "path": "proof-pack/life-board-desktop.png",
+                        "path": "proof-pack/anf-continuity-desktop.png",
                         "kind": "screenshot"
                       },
                       {
-                        "path": "proof-pack/life-board-mobile.png",
+                        "path": "proof-pack/anf-continuity-mobile.png",
                         "kind": "screenshot"
-                      },
-                      {
-                        "path": "proof-pack/life-board-test-output.txt",
-                        "kind": "test-output"
                       }
                     ],
-                    "note": "Harness screenshots of the shipped panel compiled from source, seeded localStorage fixture (labelled seed, not user data), folds opened for proof. Surface files: shared/domain/life-board.ts, windows/src/workspace/life-board-panel.ts, windows/src/workspace/dashboard.ts, windows/src/workspace/dashboard.css. Device UNVERIFIED.",
+                    "note": "Browser-fixture screenshots (scripts/app-qa/continuity.mjs, desktop+mobile, problems: 0), not device screenshots. Device UNVERIFIED.",
                     "previous_pack": {
-                      "journey": "Fast-scroll a workspace panel down and the top bar tucks away; scroll up or use the grab handle and it returns",
-                      "waiver": "No screenshot artifact exists for this change: the fresh local checkout failed an execution-risk check, so the UI could not be built or run locally to capture one, and inventing a synthetic screenshot would not be proof of the installed app. Behaviour is pinned by windows/tests/topbar-scroll.test.ts in CI; device check remains UNVERIFIED.",
-                      "note": "Top-bar only grab handle, named honestly: the island is a separate non-activating cursor/file-drag window and workspace panels are not draggable. No publish, no version bump; preview held.",
+                      "journey": "Life Board on Home: vision, energy slider, today's habits/tasks check off and persist; week/goals/balance/numbers/journal folded",
+                      "artifacts": [
+                        {
+                          "path": "proof-pack/life-board-desktop.png",
+                          "kind": "screenshot"
+                        },
+                        {
+                          "path": "proof-pack/life-board-mobile.png",
+                          "kind": "screenshot"
+                        },
+                        {
+                          "path": "proof-pack/life-board-test-output.txt",
+                          "kind": "test-output"
+                        }
+                      ],
+                      "note": "Harness screenshots of the shipped panel compiled from source, seeded localStorage fixture (labelled seed, not user data), folds opened for proof. Surface files: shared/domain/life-board.ts, windows/src/workspace/life-board-panel.ts, windows/src/workspace/dashboard.ts, windows/src/workspace/dashboard.css. Device UNVERIFIED.",
                       "previous_pack": {
-                        "journey": "Declutter Home: primary journey first, 56 secondary desks in 4 labelled groups",
-                        "artifacts": [
-                          {
-                            "path": "proof-pack/declutter-dec31/home-before-desktop.png",
-                            "kind": "screenshot"
-                          },
-                          {
-                            "path": "proof-pack/declutter-dec31/home-before-mobile.png",
-                            "kind": "screenshot"
-                          },
-                          {
-                            "path": "proof-pack/declutter-dec31/home-after-desktop.png",
-                            "kind": "screenshot"
-                          },
-                          {
-                            "path": "proof-pack/declutter-dec31/home-after-mobile.png",
-                            "kind": "screenshot"
-                          },
-                          {
-                            "path": "proof-pack/declutter-dec31/receipt.txt",
-                            "kind": "receipt"
-                          }
-                        ],
-                        "note": "Structure-fixture screenshots from real Home labels/counts, not device screenshots. Surface files: windows/src/workspace/dashboard.ts, windows/src/workspace/dashboard.css, windows/src/workspace/declutter.ts. Device UNVERIFIED.",
+                        "journey": "Fast-scroll a workspace panel down and the top bar tucks away; scroll up or use the grab handle and it returns",
+                        "waiver": "No screenshot artifact exists for this change: the fresh local checkout failed an execution-risk check, so the UI could not be built or run locally to capture one, and inventing a synthetic screenshot would not be proof of the installed app. Behaviour is pinned by windows/tests/topbar-scroll.test.ts in CI; device check remains UNVERIFIED.",
+                        "note": "Top-bar only grab handle, named honestly: the island is a separate non-activating cursor/file-drag window and workspace panels are not draggable. No publish, no version bump; preview held.",
                         "previous_pack": {
-                          "journey": "Preview a morning wake plan locally without setting an alarm",
-                          "waiver": "Dec 28 change refreshed onto current main Dec 31 in the fixer lane via GitHub API only (local checkout flagged, no device/browser available in this lane), so no honest screenshot or device artifact can be produced here. Exact-head CI gates run the core-journey unit tests; visual/device proof remains UNVERIFIED and must be added as a real proof pack before this change is treated as device-proven.",
-                          "note": "Surface files: windows/src/workspace/jarvis/jarvis-command-desk.ts, windows/src/workspace/jarvis/voice/wake-plan-preview.ts. Device UNVERIFIED.",
+                          "journey": "Declutter Home: primary journey first, 56 secondary desks in 4 labelled groups",
+                          "artifacts": [
+                            {
+                              "path": "proof-pack/declutter-dec31/home-before-desktop.png",
+                              "kind": "screenshot"
+                            },
+                            {
+                              "path": "proof-pack/declutter-dec31/home-before-mobile.png",
+                              "kind": "screenshot"
+                            },
+                            {
+                              "path": "proof-pack/declutter-dec31/home-after-desktop.png",
+                              "kind": "screenshot"
+                            },
+                            {
+                              "path": "proof-pack/declutter-dec31/home-after-mobile.png",
+                              "kind": "screenshot"
+                            },
+                            {
+                              "path": "proof-pack/declutter-dec31/receipt.txt",
+                              "kind": "receipt"
+                            }
+                          ],
+                          "note": "Structure-fixture screenshots from real Home labels/counts, not device screenshots. Surface files: windows/src/workspace/dashboard.ts, windows/src/workspace/dashboard.css, windows/src/workspace/declutter.ts. Device UNVERIFIED.",
                           "previous_pack": {
-                            "journey": "Research loop: private manual records and truthful caps",
-                            "note": "Surface files: windows/src/workspace/research-loop-panel.ts, windows/src/workspace/research-loop.ts, windows/src/workspace/security/secret-scanner.ts. Device UNVERIFIED.",
+                            "journey": "Preview a morning wake plan locally without setting an alarm",
+                            "waiver": "Dec 28 change refreshed onto current main Dec 31 in the fixer lane via GitHub API only (local checkout flagged, no device/browser available in this lane), so no honest screenshot or device artifact can be produced here. Exact-head CI gates run the core-journey unit tests; visual/device proof remains UNVERIFIED and must be added as a real proof pack before this change is treated as device-proven.",
+                            "note": "Surface files: windows/src/workspace/jarvis/jarvis-command-desk.ts, windows/src/workspace/jarvis/voice/wake-plan-preview.ts. Device UNVERIFIED.",
                             "previous_pack": {
-                              "journey": "Offer an optional recent saved commitment review",
-                              "note": "Surface files: windows/src/workspace/commitment-panel.ts, windows/src/workspace/dashboard.ts. Device UNVERIFIED.",
+                              "journey": "Research loop: private manual records and truthful caps",
+                              "note": "Surface files: windows/src/workspace/research-loop-panel.ts, windows/src/workspace/research-loop.ts, windows/src/workspace/security/secret-scanner.ts. Device UNVERIFIED.",
                               "previous_pack": {
-                                "journey": "Resize and convert a local image copy without changing the source",
-                                "note": "Surface files: windows/src/workspace/image-resize.ts, windows/src/workspace/writing-layout.css, windows/src/workspace/writing.ts. Device UNVERIFIED.",
+                                "journey": "Offer an optional recent saved commitment review",
+                                "note": "Surface files: windows/src/workspace/commitment-panel.ts, windows/src/workspace/dashboard.ts. Device UNVERIFIED.",
                                 "previous_pack": {
-                                  "journey": "Keep Android PC replies tied to the current pairing",
-                                  "note": "Surface files: android/web/main.ts. Device UNVERIFIED.",
+                                  "journey": "Resize and convert a local image copy without changing the source",
+                                  "note": "Surface files: windows/src/workspace/image-resize.ts, windows/src/workspace/writing-layout.css, windows/src/workspace/writing.ts. Device UNVERIFIED.",
                                   "previous_pack": {
-                                    "journey": "Update popup: check on start and close, manual check, Download now / Remind me later / Skip version",
-                                    "artifacts": [
-                                      {
-                                        "kind": "screenshot",
-                                        "path": "proof-pack/anf-update-popup-desktop.png"
-                                      },
-                                      {
-                                        "kind": "screenshot",
-                                        "path": "proof-pack/anf-update-popup-mobile.png"
-                                      },
-                                      {
-                                        "kind": "receipt",
-                                        "path": "proof-pack/update-popup-receipt.txt"
-                                      }
-                                    ],
-                                    "note": "Desktop+mobile rendered replicas of the shipped popup labels with in-app download progress (no browser/device in this lane, labelled in-image), plus the scrub/update receipt with counts and named functional exceptions. Device UNVERIFIED; wake positive proof owed from re-recorded clips.",
+                                    "journey": "Keep Android PC replies tied to the current pairing",
+                                    "note": "Surface files: android/web/main.ts. Device UNVERIFIED.",
                                     "previous_pack": {
-                                      "journey": "fix(offline): truthful kit capacity, fresh checks and saved receipts",
-                                      "waiver": "Dec 28 change refreshed onto current main Dec 31 in the fixer lane via GitHub API only (local checkout flagged, no device/browser available in this lane), so no honest screenshot or device artifact can be produced here. Exact-head CI gates run the core-journey unit tests; visual/device proof remains UNVERIFIED and must be added as a real proof pack before this change is treated as device-proven.",
-                                      "note": "Surface files: shared/domain/offline-readiness.ts, windows/src/workspace/offline-readiness-panel.ts. Device UNVERIFIED.",
+                                      "journey": "Update popup: check on start and close, manual check, Download now / Remind me later / Skip version",
+                                      "artifacts": [
+                                        {
+                                          "kind": "screenshot",
+                                          "path": "proof-pack/anf-update-popup-desktop.png"
+                                        },
+                                        {
+                                          "kind": "screenshot",
+                                          "path": "proof-pack/anf-update-popup-mobile.png"
+                                        },
+                                        {
+                                          "kind": "receipt",
+                                          "path": "proof-pack/update-popup-receipt.txt"
+                                        }
+                                      ],
+                                      "note": "Desktop+mobile rendered replicas of the shipped popup labels with in-app download progress (no browser/device in this lane, labelled in-image), plus the scrub/update receipt with counts and named functional exceptions. Device UNVERIFIED; wake positive proof owed from re-recorded clips.",
                                       "previous_pack": {
-                                        "journey": "fix(kitchen): local-only speech and honest thermometer reminders",
-                                        "note": "Surface files: windows/src/workspace/kitchen-panel.ts, windows/src/workspace/kitchen-runner.ts. Device UNVERIFIED.",
+                                        "journey": "fix(offline): truthful kit capacity, fresh checks and saved receipts",
+                                        "waiver": "Dec 28 change refreshed onto current main Dec 31 in the fixer lane via GitHub API only (local checkout flagged, no device/browser available in this lane), so no honest screenshot or device artifact can be produced here. Exact-head CI gates run the core-journey unit tests; visual/device proof remains UNVERIFIED and must be added as a real proof pack before this change is treated as device-proven.",
+                                        "note": "Surface files: shared/domain/offline-readiness.ts, windows/src/workspace/offline-readiness-panel.ts. Device UNVERIFIED.",
                                         "previous_pack": {
-                                          "journey": "Refuse malformed self-host sync manifest rows safely",
-                                          "note": "Surface files: windows/src/workspace/self-host-journeys.ts. Device UNVERIFIED.",
+                                          "journey": "fix(kitchen): local-only speech and honest thermometer reminders",
+                                          "note": "Surface files: windows/src/workspace/kitchen-panel.ts, windows/src/workspace/kitchen-runner.ts. Device UNVERIFIED.",
                                           "previous_pack": {
-                                            "journey": "Invalidate connector approvals when permission changes or expires",
-                                            "note": "Surface files: shared/domain/connector-gateway.ts. Device UNVERIFIED.",
+                                            "journey": "Refuse malformed self-host sync manifest rows safely",
+                                            "note": "Surface files: windows/src/workspace/self-host-journeys.ts. Device UNVERIFIED.",
                                             "previous_pack": {
-                                              "journey": "Distinguish note write acknowledgment from stored-text verification",
-                                              "note": "Surface files: windows/src/workspace/jarvis/voice/jarvis-voice-agent.ts, windows/src/workspace/jarvis/voice/anf-actions.ts. Device UNVERIFIED.",
+                                              "journey": "Invalidate connector approvals when permission changes or expires",
+                                              "note": "Surface files: shared/domain/connector-gateway.ts. Device UNVERIFIED.",
                                               "previous_pack": {
-                                                "journey": "Plan portable AI kits from the actual file type and selected host",
-                                                "note": "Surface files: shared/domain/portable-ai-kit.ts. Device UNVERIFIED.",
+                                                "journey": "Distinguish note write acknowledgment from stored-text verification",
+                                                "note": "Surface files: windows/src/workspace/jarvis/voice/jarvis-voice-agent.ts, windows/src/workspace/jarvis/voice/anf-actions.ts. Device UNVERIFIED.",
                                                 "previous_pack": {
-                                                  "journey": "Keep offline journey saves tied to a durable current snapshot",
-                                                  "note": "Surface files: shared/domain/offline-journeys.ts, windows/src/workspace/offline-journeys-panel.ts. Device UNVERIFIED.",
+                                                  "journey": "Plan portable AI kits from the actual file type and selected host",
+                                                  "note": "Surface files: shared/domain/portable-ai-kit.ts. Device UNVERIFIED.",
                                                   "previous_pack": {
-                                                    "journey": "Speak only a current offline translation through a local voice",
-                                                    "note": "Surface files: windows/src/workspace/offline-journeys-panel.ts. Device UNVERIFIED.",
+                                                    "journey": "Keep offline journey saves tied to a durable current snapshot",
+                                                    "note": "Surface files: shared/domain/offline-journeys.ts, windows/src/workspace/offline-journeys-panel.ts. Device UNVERIFIED.",
                                                     "previous_pack": {
-                                                      "journey": "Keep kitchen timers scoped to the loaded recipe and current step",
-                                                      "note": "Surface files: windows/src/workspace/kitchen-panel.ts, windows/src/workspace/kitchen-runner.ts. Device UNVERIFIED.",
+                                                      "journey": "Speak only a current offline translation through a local voice",
+                                                      "note": "Surface files: windows/src/workspace/offline-journeys-panel.ts. Device UNVERIFIED.",
                                                       "previous_pack": {
-                                                        "journey": "Keep design review receipts bound to current complete inputs",
-                                                        "note": "Surface files: windows/src/workspace/design-review-gate.ts, windows/src/workspace/design-review-panel.ts. Device UNVERIFIED.",
+                                                        "journey": "Keep kitchen timers scoped to the loaded recipe and current step",
+                                                        "note": "Surface files: windows/src/workspace/kitchen-panel.ts, windows/src/workspace/kitchen-runner.ts. Device UNVERIFIED.",
                                                         "previous_pack": {
-                                                          "journey": "Label the disconnected budget cap as session-only simulation",
-                                                          "note": "Surface files: windows/src/workspace/ai-consent-panel.ts. Device UNVERIFIED.",
+                                                          "journey": "Keep design review receipts bound to current complete inputs",
+                                                          "note": "Surface files: windows/src/workspace/design-review-gate.ts, windows/src/workspace/design-review-panel.ts. Device UNVERIFIED.",
                                                           "previous_pack": {
-                                                            "journey": "Keep work-log Save tied to the current checked preview",
-                                                            "note": "Surface files: windows/src/workspace/brag-document.ts, windows/src/workspace/review-panel.ts. Device UNVERIFIED.",
+                                                            "journey": "Label the disconnected budget cap as session-only simulation",
+                                                            "note": "Surface files: windows/src/workspace/ai-consent-panel.ts. Device UNVERIFIED.",
                                                             "previous_pack": {
-                                                              "journey": "Keep local model fit receipts tied to current RAM selection",
-                                                              "note": "Surface files: windows/src/settings/main.ts. Device UNVERIFIED.",
+                                                              "journey": "Keep work-log Save tied to the current checked preview",
+                                                              "note": "Surface files: windows/src/workspace/brag-document.ts, windows/src/workspace/review-panel.ts. Device UNVERIFIED.",
                                                               "previous_pack": {
-                                                                "journey": "Keep meeting consent, visible status and save receipts tied to the current session",
-                                                                "note": "Surface files: windows/src/workspace/meeting-copilot-panel.ts. Device UNVERIFIED.",
+                                                                "journey": "Keep local model fit receipts tied to current RAM selection",
+                                                                "note": "Surface files: windows/src/settings/main.ts. Device UNVERIFIED.",
                                                                 "previous_pack": {
-                                                                  "journey": "Label local notification receipt display as unverified",
-                                                                  "note": "Surface files: shared/domain/background-agent.ts, windows/src/workspace/background-agent-panel.ts. Device UNVERIFIED.",
+                                                                  "journey": "Keep meeting consent, visible status and save receipts tied to the current session",
+                                                                  "note": "Surface files: windows/src/workspace/meeting-copilot-panel.ts. Device UNVERIFIED.",
                                                                   "previous_pack": {
-                                                                    "journey": "Restore truthful local session receipts and label week attribution",
-                                                                    "note": "Surface files: windows/src/workspace/session-receipt-panel.ts, windows/src/workspace/session-receipt.ts. Device UNVERIFIED.",
+                                                                    "journey": "Label local notification receipt display as unverified",
+                                                                    "note": "Surface files: shared/domain/background-agent.ts, windows/src/workspace/background-agent-panel.ts. Device UNVERIFIED.",
                                                                     "previous_pack": {
-                                                                      "journey": "Make study practices self-contained and receipt labels honest",
-                                                                      "note": "Surface files: shared/domain/study-sprint.ts, windows/src/workspace/study-sprint-panel.ts. Device UNVERIFIED.",
+                                                                      "journey": "Restore truthful local session receipts and label week attribution",
+                                                                      "note": "Surface files: windows/src/workspace/session-receipt-panel.ts, windows/src/workspace/session-receipt.ts. Device UNVERIFIED.",
                                                                       "previous_pack": {
-                                                                        "journey": "Keep the local cleanup preview tied to current edited text",
-                                                                        "note": "Surface files: windows/src/workspace/everyday-tools-panel.ts. Device UNVERIFIED.",
+                                                                        "journey": "Make study practices self-contained and receipt labels honest",
+                                                                        "note": "Surface files: shared/domain/study-sprint.ts, windows/src/workspace/study-sprint-panel.ts. Device UNVERIFIED.",
                                                                         "previous_pack": {
-                                                                          "journey": "Keep manual fleet snapshot preview tied to checked input",
-                                                                          "note": "Surface files: windows/src/workspace/fleet-health-panel.ts. Device UNVERIFIED.",
+                                                                          "journey": "Keep the local cleanup preview tied to current edited text",
+                                                                          "note": "Surface files: windows/src/workspace/everyday-tools-panel.ts. Device UNVERIFIED.",
                                                                           "previous_pack": {
-                                                                            "journey": "Label retained timeline text as partial and unverified",
-                                                                            "note": "Surface files: windows/src/workspace/jarvis/session-timeline.ts. Device UNVERIFIED.",
+                                                                            "journey": "Keep manual fleet snapshot preview tied to checked input",
+                                                                            "note": "Surface files: windows/src/workspace/fleet-health-panel.ts. Device UNVERIFIED.",
                                                                             "previous_pack": {
-                                                                              "journey": "Keep embedded Spotube usable with the sidebar open",
-                                                                              "note": "Surface files: windows/src/workspace/first-run-setup.ts, windows/src/workspace/main.ts, windows/src/workspace/music-hub.css, windows/src/workspace/spotube-desktop.ts. Device UNVERIFIED.",
+                                                                              "journey": "Label retained timeline text as partial and unverified",
+                                                                              "note": "Surface files: windows/src/workspace/jarvis/session-timeline.ts. Device UNVERIFIED.",
                                                                               "previous_pack": {
-                                                                                "journey": "Outreach Desk: find, signal, decision-maker, personal draft, human approval, opt-out honoured",
-                                                                                "artifacts": [
-                                                                                  {
-                                                                                    "kind": "screenshot",
-                                                                                    "path": "proof-pack/anf-outreach-desktop.png"
-                                                                                  },
-                                                                                  {
-                                                                                    "kind": "screenshot",
-                                                                                    "path": "proof-pack/anf-outreach-mobile.png"
-                                                                                  },
-                                                                                  {
-                                                                                    "kind": "test-output",
-                                                                                    "path": "proof-pack/outreach-test-output.txt"
-                                                                                  }
-                                                                                ],
-                                                                                "note": "Desktop+mobile QA screenshots Dec 31, 2026 (pipeline sections, opt-out honoured lead visible) plus outreach domain tests 13/13 on this head. Desk sends nothing; opt-out honoured at add/draft/approval/send-mark. Device UNVERIFIED."
+                                                                                "journey": "Keep embedded Spotube usable with the sidebar open",
+                                                                                "note": "Surface files: windows/src/workspace/first-run-setup.ts, windows/src/workspace/main.ts, windows/src/workspace/music-hub.css, windows/src/workspace/spotube-desktop.ts. Device UNVERIFIED.",
+                                                                                "previous_pack": {
+                                                                                  "journey": "Outreach Desk: find, signal, decision-maker, personal draft, human approval, opt-out honoured",
+                                                                                  "artifacts": [
+                                                                                    {
+                                                                                      "kind": "screenshot",
+                                                                                      "path": "proof-pack/anf-outreach-desktop.png"
+                                                                                    },
+                                                                                    {
+                                                                                      "kind": "screenshot",
+                                                                                      "path": "proof-pack/anf-outreach-mobile.png"
+                                                                                    },
+                                                                                    {
+                                                                                      "kind": "test-output",
+                                                                                      "path": "proof-pack/outreach-test-output.txt"
+                                                                                    }
+                                                                                  ],
+                                                                                  "note": "Desktop+mobile QA screenshots Dec 31, 2026 (pipeline sections, opt-out honoured lead visible) plus outreach domain tests 13/13 on this head. Desk sends nothing; opt-out honoured at add/draft/approval/send-mark. Device UNVERIFIED."
+                                                                                }
                                                                               }
                                                                             }
                                                                           }
