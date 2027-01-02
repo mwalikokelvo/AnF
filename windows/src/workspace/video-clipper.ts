@@ -5,6 +5,7 @@
  */
 import { h } from '../views/dom';
 import { createVideoTimelinePanel } from './video-timeline-panel';
+import { createVariantCutPanel } from './variant-cut-panel';
 
 export type AspectRatio = '16:9' | '9:16' | '1:1';
 
@@ -273,7 +274,8 @@ export function createSupoclipPanel(options: {
       h('span', { class: 'eyebrow', text: 'HIGHLIGHT MOMENTS' }),
       highlightsList
     ),
-    createVideoTimelinePanel({ notify: options.notify })
+    createVideoTimelinePanel({ notify: options.notify }),
+    createVariantCutPanel(options.notify)
   );
 
   return container;

@@ -1,4 +1,6 @@
 # AnF shared handoff
+## 2027-01-02 — Variant Cut Desk (`feat/variant-cut-desk`)
+Collapsed desk in the video clipper area: brief/factors/pieces -> variant matrix, stable piece keys, shared vs unique, frames drawn vs total, per-line brief check (first failure named), contact-sheet moments, local persistence, JSON plan export with receipt. Plan/estimate only, no rendering, labelled in-panel. Tests variant-cut 8/8, tsc clean, QA desktop+mobile problems 0. Device UNVERIFIED; no release.
 ## 2026-12-23 — Compact desktop Spotube (`codex/anf-spotube-narrow-layout`)
 Browser-only recorded IPC at 820×749 with the rail pinned: before 1px, after 327px without track and 183px docked; the activity bar clears the dock by 8px. Opening Spotube in compact workspaces temporarily sets aside the unrelated offline AI setup; Local library restores the same setup card and pin. The layout fixture checks 820×749, 1024×768 and 1280×800. No native child, playback, release, spending or device validation. Installed behavior UNVERIFIED.
 ## 2026-12-27 — Spotube Android packaging fix (`codex/anf-spotube-narrow-layout`)
