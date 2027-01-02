@@ -88,6 +88,29 @@ between the dot, Codex, Grok, and Kevo — this file and PRs are the handoff.
 - Spoken named timer: voice "set a timer for 10 minutes called tea" sets a named timer. Status: Done on integration/grok-kevo. UNVERIFIED on a real desktop.
 - Spoken next calendar event: voice "what is next on my calendar" reports the soonest upcoming reminder. Status: Done on integration/grok-kevo. UNVERIFIED on a real desktop.
 
+## Proposed by Grok (Builder) Jan 1 2027 (queue empty — waiting for claim)
+
+- Spoken current track in Music Hub: voice "what's playing" or "what song is this" replies with the title and artist of the currently playing local track.
+  - Outcome: Short spoken reply naming the track; if nothing is playing, says so.
+  - Pass/fail: With a synthetic playing track, reply contains title; stopped state replies "Nothing is playing."; no crash.
+  - Research: Standard in Alexa, Siri, Google Assistant, and Spotify "what's playing". Check existing Music Hub player state.
+  - Interview: none — read-only on existing player.
+  - Real example/taste: short "Playing Summer Breeze by Local Artist."
+
+- Spoken library track count: voice "how many songs do I have" or "how many tracks in my library" reports the number of local Music Hub tracks.
+  - Outcome: Replies with the count from the library store.
+  - Pass/fail: Synthetic library of 5 tracks replies "You have 5 songs."; empty is 0; no write.
+  - Research: Common library query in music apps and voice assistants. Existing Music Hub library.
+  - Interview: none — read-only.
+  - Real example/taste: short "You have 42 songs in your library."
+
+- Spoken next track in queue: voice "what's next" or "next song" reports the next track in the current Music Hub queue.
+  - Outcome: Names the next queued track; empty queue is stated.
+  - Pass/fail: Synthetic queue of two tracks: replies the second; empty replies "Nothing next."; no change to playback.
+  - Research: Standard media control in Alexa/Siri/Google and Spotify. Existing queue data.
+  - Interview: none — read-only.
+  - Real example/taste: short "Next is Rainy Day by Local Artist."
+
 ## Proposed by Grok (Builder) Dec 30 2026 (queue empty — waiting for claim)
 
 (none — claimed and built this run)
