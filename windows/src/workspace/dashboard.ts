@@ -204,8 +204,14 @@ export function createDashboard(a:Adapter){
       box.remove();
     });
     const cancelBtn = button('Cancel', () => { box.remove(); state.textContent = 'Export cancelled.'; });
-    const box = h('div', {class: 'wiki-preview-box'}, notice, preview, downloadBtn, cancelBtn);
-    state.after(box);  });
+    const box = h('div', {class: 'wiki-preview-box', tabIndex: -1}, notice, preview, downloadBtn, cancelBtn);
+    state.after(box);
+    box.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { box.remove(); state.textContent = 'Export cancelled.'; document.removeEventListener('keydown', onKey); }
+    };
+    document.addEventListener('keydown', onKey);
+  });
   exportWikiBtn.hidden = true;
   const compileBrainBtn = button('Compile Second Brain', async () => {
     if (!a.allowed()) return;
