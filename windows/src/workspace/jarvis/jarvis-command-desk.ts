@@ -178,6 +178,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     const list = actions.map(a => `${a.name}: ${a.description}`).join('\n');
     const dialog = document.createElement('div');
     dialog.style.cssText = 'position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 1000; display: flex; align-items: center; justify-content: center;';
+    dialog.tabIndex = -1;
     const box = document.createElement('div');
     box.style.cssText = 'background: #1e1e1e; color: #eee; padding: 16px; max-width: 500px; max-height: 70vh; overflow: auto; border-radius: 8px;';
     const pre = document.createElement('pre');
@@ -189,6 +190,11 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     box.append(pre, close);
     dialog.append(box);
     document.body.append(dialog);
+    dialog.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { dialog.remove(); document.removeEventListener('keydown', onKey); }
+    };
+    document.addEventListener('keydown', onKey);
   };
   root.append(whatBtn);
 
